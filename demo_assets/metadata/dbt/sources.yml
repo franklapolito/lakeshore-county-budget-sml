@@ -1,0 +1,2412 @@
+# dbt sources for lakeshore_county_budget, rendered from metadata/catalog.yaml.
+# Copy into a dbt project's models/ directory. Requires dbt >= 1.8 (data_tests).
+# Metrics, glossary and NLQs are not dbt source properties: see catalog.yaml / OSI.
+version: 2
+sources:
+- name: lakeshore_county_budget
+  description: Synthetic budget-versus-actual data for a fictional large metropolitan county whose fiscal
+    year runs 1 December to 30 November. Three monthly facts (budget and actuals by fund, department and
+    object class; month-end position snapshots; revenue by fund and source) sit on six dimensions (date
+    with fiscal and calendar hierarchies, fund, 43 departments in 19 bureaus and 6 function areas, 11
+    expense types, 5 position classes, 15 revenue sources), FY2023 to FY2026 through 31 October 2026.
+    It answers how much each fund, department or bureau has spent against its adopted and adjusted budget,
+    who is over budget year to date, how spending grew against the prior fiscal year, and how many positions
+    are budgeted, filled and vacant. The data lives in Snowflake (LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET)
+    behind an AtScale SML model; this catalog was backfilled from that model and its docs, without reading
+    the data.
+  database: LAKESHORE_COUNTY_BUDGET_DEMO
+  schema: COUNTY_BUDGET
+  meta:
+    title: County Budget versus Actual
+    domain: State and Local Government
+    warehouse: snowflake
+    currency: USD
+    window:
+      start: '2022-12-01'
+      end: '2026-10-31'
+      grain: month
+      current_period: '2026-10-31'
+    synthetic: true
+    agent_context:
+      current_period: '2026-10-31'
+      default_time_column: FACT_BUDGET_ACTUAL.DATE_KEY
+      instructions:
+      - Resolve 'now', 'this year', 'YTD' and 'as of' against 2026-10-31 = FY2026 M11, not today's date.
+      - Use the fiscal year (1 December to 30 November, named for the year it ends in) for every budget,
+        spend and position question; '2026' means FY2026 = 2025-12-01..2026-11-30 unless the user says
+        calendar year.
+      - Join facts to DIM_DATE on DATE_KEY and filter on DIM_DATE.FISCAL_YEAR_KEY / FISCAL_MONTH_OF_YEAR;
+        facts hold month-end days only.
+      - Measure every variance and percent spent against Adjusted Budget = ALLOTMENT_AMOUNT + AMENDMENT_AMOUNT,
+        never against ALLOTMENT_AMOUNT alone.
+      - Over budget means Budget Variance (adjusted budget minus expenditures) below zero, fiscal year
+        to date.
+      - Compute Percent of Budget Spent and Vacancy Rate as ratios of sums, never averages of row ratios.
+      - Take BUDGETED_FTE, FILLED_FTE and VACANT_FTE at the last month-end of the period (2026-10-31 for
+        FY2026); sum them across departments, funds and classes, never across months.
+      - When querying the AtScale model, put a time level (Fiscal Year, Fiscal Month, Year or Month) in
+        every positions query.
+      - 'FY2026 data stops at October 2026: FY2026 totals are fiscal year to date. Compare growth on FYTD
+        (FY2026 M01..M11 vs FY2025 M01..M11), not full fiscal years.'
+      - '''The Sheriff'' is the bureau (BUREAU_NAME = ''Sheriff'', four departments); ''Corrections''
+        is one department.'
+      - Revenue measures exist by fund and revenue source only; never break revenue down by department
+        or expense type.
+      - Debt service questions use expense type 'Debt Service' (object 700); the department and fund of
+        the same name give the same total but say which you used.
+      pitfalls:
+      - Calendar 2026 debt service is $123,456,931.63, half the FY2026 $250,445,088.00, because the December
+        2025 payment belongs to FY2026. Filter on FISCAL_YEAR_KEY.
+      - Summing the Sheriff's BUDGETED_FTE over FY2026's months gives 58,719.1 instead of 5,338.1. Filter
+        to one month-end (DATE_KEY = 20261031).
+      - Behavioral Health Services is 117.9% of its adopted budget but 94.37% of its adjusted budget.
+        Use ALLOTMENT_AMOUNT + AMENDMENT_AMOUNT.
+      - FY2026 at the Fiscal Year level has eleven months against FY2025's twelve, so full-year growth
+        understates. Use the Fiscal YTD growth measure or FISCAL_MONTH_OF_YEAR <= 11 on both years.
+      - In the AtScale model the fiscal YTD calcs return NULL for a slice with no activity in the selected
+        month (e.g. Debt Service at FY2026 M11) although its YTD is $250.4M; query Expenditures at the
+        Fiscal Year level instead.
+      - Revenue Variance is actual minus budget (negative = shortfall) while Budget Variance is budget
+        minus actual (negative = overspend). Do not compare their signs directly.
+      - The full-year FY2026 adopted budget is not in the data (no M12 rows), so $1,735.5M General Fund
+        or $4.06B all funds cannot be queried. Report the FYTD allotment and say it covers eleven of twelve
+        months.
+    metadata_source: metadata/catalog.yaml
+  tables:
+  - name: DIM_DATE
+    description: 'Date dimension with one row per day from 2022-12-01 to 2026-11-30 (fiscal years FY2023
+      to FY2026), carrying two hierarchies over the same days: Fiscal Calendar (Fiscal Year > Fiscal Quarter
+      > Fiscal Month > Day), used for every budget question, and Calendar (Year > Quarter > Month > Day),
+      kept only to show the difference. The county''s fiscal year runs 1 December to 30 November and is
+      named for the calendar year it ends in. The PRIOR_* keys hold the same quarter, month or day one
+      year earlier at that level''s own grain and drive the model''s prior-year measures. Facts join at
+      month-end days.'
+    meta:
+      label: Date
+      role: dimension
+      scd_type: 0
+      grain: one row per calendar day
+      business_purpose: Resolves 'FY2026', 'fiscal year to date', 'last fiscal year' and the calendar-year
+        contrast consistently for every tool.
+      synonyms:
+      - calendar
+      - date
+      - fiscal calendar
+      primary_key:
+      - DATE_KEY
+      row_count: 1461
+      time_column: FULL_DATE
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE (no CSV in this bundle)
+        generator: 'not in this bundle: lakeshore-county-budget/data/generate.py (seed 42), referenced
+          by the SML repo README but not shipped in it'
+        method: Deterministic synthetic data for a fictional county, generated with seed 42 and loaded
+          by the original bundle's snowflake/load.sh. Described here from the repo DDL, the SML model
+          and its docs, and checked through the AtScale demo2 model; the rows themselves were not read.
+      known_limitations:
+      - Days exist through 2026-11-30 but facts stop at 2026-10-31.
+      - Primary key declared in the DDL; uniqueness not verified against data in this backfill.
+      example_questions:
+      - How much did we spend in FY2026 versus calendar 2026?
+      tags:
+      - dimension
+      - time
+      - fiscal-calendar
+    columns:
+    - name: DATE_KEY
+      description: 'Primary key of the date dimension: the calendar day as an integer YYYYMMDD (20221201
+        to 20261130). Every fact''s DATE_KEY joins here, always on a month-end day. It is the key of the
+        Day level, the shared leaf of the Fiscal Calendar and Calendar hierarchies.'
+      data_type: NUMBER(8,0)
+      meta:
+        label: Date Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - date id
+        - day key
+        range:
+          min: '20221201'
+          max: '20261130'
+        hierarchy:
+          name: Fiscal Calendar
+          level: Day
+      data_tests:
+      - not_null
+      - unique
+    - name: DATE_NAME
+      description: Display name of the day (VARCHAR(10)), presumably ISO 'YYYY-MM-DD'; it is the name
+        column of the Day level in the semantic model. Format inferred from the column width, not read
+        from data.
+      data_type: VARCHAR(10)
+      meta:
+        label: Date Name
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - date label
+      data_tests:
+      - not_null
+    - name: FULL_DATE
+      description: 'The calendar day as a DATE, 2022-12-01 to 2026-11-30 (1,461 days: fiscal years FY2023
+        to FY2026). Use it for date arithmetic; facts hold only month-end days and no row after 2026-10-31.'
+      data_type: DATE
+      meta:
+        label: Full Date
+        logical_type: date
+        semantic_role: time
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - date
+        - day
+        - calendar date
+        range:
+          min: '2022-12-01'
+          max: '2026-11-30'
+      data_tests:
+      - not_null
+    - name: DAY_OF_MONTH
+      description: Day number within the calendar month, 1 to 31.
+      data_type: NUMBER(2,0)
+      meta:
+        label: Day of Month
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 31
+      data_tests:
+      - not_null
+    - name: DAY_OF_WEEK_NAME
+      description: Weekday name of the day. A secondary attribute of Day in the Calendar hierarchy; facts
+        are monthly, so it is rarely useful for budget questions.
+      data_type: VARCHAR(10)
+      meta:
+        label: Day of Week Name
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        allowed_values:
+        - value: Monday
+          meaning: Monday
+        - value: Tuesday
+          meaning: Tuesday
+        - value: Wednesday
+          meaning: Wednesday
+        - value: Thursday
+          meaning: Thursday
+        - value: Friday
+          meaning: Friday
+        - value: Saturday
+          meaning: Saturday
+        - value: Sunday
+          meaning: Sunday
+        caveats:
+        - Values assumed to be English full weekday names; not read from data.
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Monday
+          - Tuesday
+          - Wednesday
+          - Thursday
+          - Friday
+          - Saturday
+          - Sunday
+    - name: IS_WEEKEND
+      description: 1 when the day is a Saturday or Sunday, else 0.
+      data_type: NUMBER(1,0)
+      meta:
+        label: Weekend Flag
+        logical_type: boolean
+        semantic_role: flag
+        classification:
+          pii: none
+          sensitivity: internal
+        allowed_values:
+        - value: 0
+          meaning: Weekday
+        - value: 1
+          meaning: Weekend
+      data_tests:
+      - not_null
+    - name: IS_MONTH_END
+      description: 1 on the last day of a calendar month, else 0. Every fact row sits on a day where this
+        is 1; the semantic model exposes it as Month End Flag.
+      data_type: NUMBER(1,0)
+      meta:
+        label: Month End Flag
+        logical_type: boolean
+        semantic_role: flag
+        classification:
+          pii: none
+          sensitivity: internal
+        allowed_values:
+        - value: 0
+          meaning: Not the last day of the month
+        - value: 1
+          meaning: 'Last day of the month: the day facts join to'
+      data_tests:
+      - not_null
+    - name: MONTH_KEY
+      description: Integer key of the calendar month (NUMBER(6,0), presumably YYYYMM such as 202610).
+        Key and sort of the Month level of the Calendar hierarchy.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Calendar Month Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Calendar
+          level: Month
+      data_tests:
+      - not_null
+    - name: MONTH_NAME
+      description: 'Calendar month label, e.g. ''2026-10''; name of the Month level of the Calendar hierarchy.
+        Not for budget reporting: use FISCAL_MONTH_NAME.'
+      data_type: VARCHAR(7)
+      meta:
+        label: Calendar Month Name
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Calendar
+          level: Month
+        example_values:
+        - 2026-10
+        values_complete: false
+      data_tests:
+      - not_null
+    - name: MONTH_OF_YEAR
+      description: Calendar month number, 1 (January) to 12 (December).
+      data_type: NUMBER(2,0)
+      meta:
+        label: Month of Year
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 12
+      data_tests:
+      - not_null
+    - name: QUARTER_KEY
+      description: Integer key of the calendar quarter (NUMBER(5,0), presumably YYYYQ such as 20263).
+        Key of the Quarter level of the Calendar hierarchy.
+      data_type: NUMBER(5,0)
+      meta:
+        label: Calendar Quarter Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Calendar
+          level: Quarter
+      data_tests:
+      - not_null
+    - name: QUARTER_NAME
+      description: Calendar quarter label, e.g. '2026 Q3'; name of the Quarter level of the Calendar hierarchy.
+      data_type: VARCHAR(8)
+      meta:
+        label: Calendar Quarter Name
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Calendar
+          level: Quarter
+        example_values:
+        - 2026 Q3
+        values_complete: false
+      data_tests:
+      - not_null
+    - name: QUARTER_OF_YEAR
+      description: Calendar quarter number, 1 to 4.
+      data_type: NUMBER(1,0)
+      meta:
+        label: Quarter of Year
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 4
+      data_tests:
+      - not_null
+    - name: YEAR_KEY
+      description: 'Calendar year as an integer, 2022 to 2026. Key of the Year level of the Calendar hierarchy.
+        December belongs to the NEXT fiscal year, so never use it for budget reporting: debt service in
+        calendar 2026 is $123.5M but in FY2026 $250.4M.'
+      data_type: NUMBER(4,0)
+      meta:
+        label: Calendar Year Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Calendar Year
+        range:
+          min: 2022
+          max: 2026
+        hierarchy:
+          name: Calendar
+          level: Year
+      data_tests:
+      - not_null
+    - name: YEAR_NAME
+      description: Calendar year label, '2022' to '2026'; name of the Year level of the Calendar hierarchy.
+      data_type: VARCHAR(4)
+      meta:
+        label: Calendar Year Name
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Calendar Year
+        hierarchy:
+          name: Calendar
+          level: Year
+        example_values:
+        - '2022'
+        - '2023'
+        - '2024'
+        - '2025'
+        - '2026'
+      data_tests:
+      - not_null
+    - name: FISCAL_YEAR_KEY
+      description: 'Fiscal year as an integer, 2023 to 2026, named for the calendar year it ends in: fiscal
+        2026 runs 2025-12-01 to 2026-11-30. Key and sort of the Fiscal Year level, the top of the Fiscal
+        Calendar hierarchy used for all budget reporting. FY2026 holds eleven months of facts (through
+        October 2026).'
+      data_type: NUMBER(4,0)
+      meta:
+        label: Fiscal Year Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fiscal Year
+        range:
+          min: 2023
+          max: 2026
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Year
+        caveats:
+        - Integer values inferred from NUMBER(4,0) and FISCAL_YEAR_NAME 'FY2026'; not read from data.
+      data_tests:
+      - not_null
+    - name: FISCAL_YEAR_NAME
+      description: Fiscal year label as the semantic model stores it, e.g. 'FY2026'. Filter literals must
+        use this form (Fiscal Year = 'FY2026').
+      data_type: VARCHAR(6)
+      meta:
+        label: Fiscal Year Name
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fiscal Year
+        allowed_values:
+        - value: FY2023
+          meaning: 2022-12-01 to 2023-11-30
+        - value: FY2024
+          meaning: 2023-12-01 to 2024-11-30
+        - value: FY2025
+          meaning: 2024-12-01 to 2025-11-30
+        - value: FY2026
+          meaning: 2025-12-01 to 2026-11-30; eleven months of facts, through 2026-10-31
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Year
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - FY2023
+          - FY2024
+          - FY2025
+          - FY2026
+    - name: FISCAL_QUARTER_KEY
+      description: Integer key of the fiscal quarter (NUMBER(5,0), presumably fiscal year x 10 + quarter,
+        e.g. 20264). Key of the Fiscal Quarter level.
+      data_type: NUMBER(5,0)
+      meta:
+        label: Fiscal Quarter Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Quarter
+      data_tests:
+      - not_null
+    - name: FISCAL_QUARTER_NAME
+      description: Fiscal quarter label, e.g. 'FY2026 Q4' = September to November 2026. FY2026 Q4 holds
+        two of its three months of facts as of October 2026.
+      data_type: VARCHAR(10)
+      meta:
+        label: Fiscal Quarter Name
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Quarter
+        example_values:
+        - FY2026 Q4
+        values_complete: false
+      data_tests:
+      - not_null
+    - name: FISCAL_QUARTER_OF_YEAR
+      description: 'Quarter number within the fiscal year: 1 = December to February, 2 = March to May,
+        3 = June to August, 4 = September to November.'
+      data_type: NUMBER(1,0)
+      meta:
+        label: Fiscal Quarter of Year
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 4
+      data_tests:
+      - not_null
+    - name: FISCAL_MONTH_KEY
+      description: Integer key of the fiscal month (NUMBER(6,0)); key and sort of the Fiscal Month level,
+        the leaf grain of every fact. Exact encoding not documented; filter on FISCAL_YEAR_KEY and FISCAL_MONTH_OF_YEAR
+        instead.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Fiscal Month Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Month
+      data_tests:
+      - not_null
+    - name: FISCAL_MONTH_NAME
+      description: 'Fiscal month label as the semantic model stores it, e.g. ''FY2026 M11 (Oct 2026)'':
+        fiscal year, month number within the fiscal year, and the calendar month. Sorts correctly as text.'
+      data_type: VARCHAR(24)
+      meta:
+        label: Fiscal Month Name
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Month
+        example_values:
+        - FY2023 M01 (Dec 2022)
+        - FY2026 M05 (Apr 2026)
+        - FY2026 M11 (Oct 2026)
+        values_complete: false
+      data_tests:
+      - not_null
+    - name: FISCAL_MONTH_OF_YEAR
+      description: 'Month number within the fiscal year: 1 = December, 2 = January ... 11 = October, 12
+        = November. Fiscal year to date through October is FISCAL_MONTH_OF_YEAR <= 11.'
+      data_type: NUMBER(2,0)
+      meta:
+        label: Fiscal Month of Year
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fiscal Year to Date
+        range:
+          min: 1
+          max: 12
+      data_tests:
+      - not_null
+    - name: PRIOR_YEAR_QUARTER_KEY
+      description: QUARTER_KEY of the same calendar quarter one year earlier. Drives ParallelPeriod at
+        the Quarter level of the Calendar hierarchy (Expenditures Prior Calendar Year).
+      data_type: NUMBER(5,0)
+      meta:
+        label: Prior Year Quarter Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: PRIOR_YEAR_MONTH_KEY
+      description: MONTH_KEY of the same calendar month one year earlier. Drives ParallelPeriod at the
+        Month level of the Calendar hierarchy.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Prior Year Month Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: PRIOR_YEAR_DATE_KEY
+      description: DATE_KEY of the same day one year earlier. Not used by the semantic model (Day declares
+        no parallel period because facts are monthly).
+      data_type: NUMBER(8,0)
+      meta:
+        label: Prior Year Date Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: PRIOR_FISCAL_YEAR_QUARTER_KEY
+      description: FISCAL_QUARTER_KEY of the same fiscal quarter one year earlier (FY2026 Q2 -> FY2025
+        Q2). Drives ParallelPeriod at the Fiscal Quarter level for the prior-fiscal-year measures.
+      data_type: NUMBER(5,0)
+      meta:
+        label: Prior Fiscal Year Quarter Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: PRIOR_FISCAL_YEAR_MONTH_KEY
+      description: FISCAL_MONTH_KEY of the same fiscal month one year earlier (FY2026 M11 -> FY2025 M11).
+        Drives ParallelPeriod at the Fiscal Month level, e.g. Expenditures Fiscal YTD Prior Year.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Prior Fiscal Year Month Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Prior Fiscal Year
+      data_tests:
+      - not_null
+  - name: DIM_FUND
+    description: The six county funds, each with its fund type (Governmental or Proprietary), fund category
+      and whether its money is legally restricted to a purpose. The hierarchy is Fund Type > Fund Category
+      > Fund. The county hospitals are in the Health Enterprise Fund, so a General Fund total excludes
+      them.
+    meta:
+      label: Fund
+      role: dimension
+      scd_type: 0
+      grain: one row per fund
+      business_purpose: Separates general-purpose money from restricted and enterprise money, which is
+        how the Board and finance office report.
+      synonyms:
+      - funds
+      primary_key:
+      - FUND_KEY
+      row_count: 6
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_FUND (no CSV in this bundle)
+        generator: 'not in this bundle: lakeshore-county-budget/data/generate.py (seed 42), referenced
+          by the SML repo README but not shipped in it'
+        method: Deterministic synthetic data for a fictional county, generated with seed 42 and loaded
+          by the original bundle's snowflake/load.sh. Described here from the repo DDL, the SML model
+          and its docs, and checked through the AtScale demo2 model; the rows themselves were not read.
+      known_limitations:
+      - Primary key declared in the DDL; uniqueness not verified against data in this backfill.
+      example_questions:
+      - How much has the General Fund spent in FY2026?
+      tags:
+      - dimension
+      - fund
+    columns:
+    - name: FUND_KEY
+      description: Surrogate primary key of the fund (one of six). FUND_KEY on FACT_BUDGET_ACTUAL, FACT_POSITION_SNAPSHOT
+        and FACT_REVENUE joins here; it is the key of the Fund level.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Fund Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Fund
+          level: Fund
+      data_tests:
+      - not_null
+      - unique
+    - name: FUND_CODE
+      description: Four-digit fund number in the county chart of accounts; secondary attribute Fund Code.
+      data_type: VARCHAR(4)
+      meta:
+        label: Fund Code
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fund
+        allowed_values:
+        - value: '1100'
+          meaning: General Fund
+        - value: '2200'
+          meaning: Motor Fuel Tax Fund
+        - value: '2300'
+          meaning: Grants Fund
+        - value: '3100'
+          meaning: Capital Projects Fund
+        - value: '4100'
+          meaning: Debt Service Fund
+        - value: '5100'
+          meaning: Health Enterprise Fund
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - '1100'
+          - '2200'
+          - '2300'
+          - '3100'
+          - '4100'
+          - '5100'
+    - name: FUND_NAME
+      description: Name of the fund; the name of the Fund level. A General Fund total excludes the county
+        hospitals, which are in the Health Enterprise Fund.
+      data_type: VARCHAR(40)
+      meta:
+        label: Fund Name
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - fund
+        glossary_terms:
+        - Fund
+        - General Fund
+        allowed_values:
+        - value: General Fund
+          meaning: 'Fund 1100: unrestricted general operations; excludes the hospitals'
+        - value: Motor Fuel Tax Fund
+          meaning: 'Fund 2200: restricted special revenue for highways'
+        - value: Grants Fund
+          meaning: 'Fund 2300: restricted special revenue from federal and state grants'
+        - value: Capital Projects Fund
+          meaning: 'Fund 3100: restricted capital projects'
+        - value: Debt Service Fund
+          meaning: 'Fund 4100: restricted bond principal and interest'
+        - value: Health Enterprise Fund
+          meaning: 'Fund 5100: proprietary fund of the county hospitals and health network'
+        hierarchy:
+          name: Fund
+          level: Fund
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - General Fund
+          - Motor Fuel Tax Fund
+          - Grants Fund
+          - Capital Projects Fund
+          - Debt Service Fund
+          - Health Enterprise Fund
+    - name: FUND_TYPE
+      description: 'Top level of the Fund hierarchy: Governmental or Proprietary.'
+      data_type: VARCHAR(20)
+      meta:
+        label: Fund Type
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fund
+        allowed_values:
+        - value: Governmental
+          meaning: 'Tax-supported funds: General, Special Revenue, Capital Projects, Debt Service'
+        - value: Proprietary
+          meaning: 'Business-type fund: the Health Enterprise Fund'
+        hierarchy:
+          name: Fund
+          level: Fund Type
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Governmental
+          - Proprietary
+    - name: FUND_CATEGORY
+      description: Middle level of the Fund hierarchy.
+      data_type: VARCHAR(20)
+      meta:
+        label: Fund Category
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fund
+        allowed_values:
+        - value: General
+          meaning: General Fund
+        - value: Special Revenue
+          meaning: Motor Fuel Tax Fund and Grants Fund
+        - value: Capital Projects
+          meaning: Capital Projects Fund
+        - value: Debt Service
+          meaning: Debt Service Fund
+        - value: Enterprise
+          meaning: Health Enterprise Fund
+        hierarchy:
+          name: Fund
+          level: Fund Category
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - General
+          - Special Revenue
+          - Capital Projects
+          - Debt Service
+          - Enterprise
+    - name: IS_RESTRICTED
+      description: 1 when the money is legally restricted to a purpose (Motor Fuel Tax, Grants, Capital
+        Projects, Debt Service funds), 0 for the General Fund and the Health Enterprise Fund. Restricted
+        money cannot cover a General Fund shortfall.
+      data_type: NUMBER(1,0)
+      meta:
+        label: Restricted Fund Flag
+        logical_type: boolean
+        semantic_role: flag
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Restricted Fund
+        allowed_values:
+        - value: 0
+          meaning: 'Unrestricted: General Fund, Health Enterprise Fund'
+        - value: 1
+          meaning: 'Restricted: Motor Fuel Tax, Grants, Capital Projects, Debt Service funds'
+      data_tests:
+      - not_null
+  - name: DIM_DEPARTMENT
+    description: The 43 departments of a fictional large metropolitan county in the organization hierarchy
+      Function Area (6) > Bureau (19) > Department (43), with an office type saying whether the department
+      reports to an elected official. 'The Sheriff' is a bureau of four departments; 'Corrections' is
+      one department in it.
+    meta:
+      label: Department
+      role: dimension
+      scd_type: 0
+      grain: one row per department
+      business_purpose: Lets budget and position questions roll up from department to bureau to function,
+        the way the budget book is organised.
+      synonyms:
+      - departments
+      - organization
+      - agencies
+      primary_key:
+      - DEPARTMENT_KEY
+      row_count: 43
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DEPARTMENT (no CSV in this
+          bundle)
+        generator: 'not in this bundle: lakeshore-county-budget/data/generate.py (seed 42), referenced
+          by the SML repo README but not shipped in it'
+        method: Deterministic synthetic data for a fictional county, generated with seed 42 and loaded
+          by the original bundle's snowflake/load.sh. Described here from the repo DDL, the SML model
+          and its docs, and checked through the AtScale demo2 model; the rows themselves were not read.
+      known_limitations:
+      - Primary key declared in the DDL; uniqueness not verified against data in this backfill.
+      example_questions:
+      - Which departments are over budget fiscal year to date?
+      - Show percent of budget spent by bureau.
+      tags:
+      - dimension
+      - organization
+    columns:
+    - name: DEPARTMENT_KEY
+      description: Surrogate primary key of the department (one of 43). DEPARTMENT_KEY on FACT_BUDGET_ACTUAL
+        and FACT_POSITION_SNAPSHOT joins here; FACT_REVENUE has no department. Key of the Department level.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Department Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Organization
+          level: Department
+      data_tests:
+      - not_null
+      - unique
+    - name: DEPARTMENT_CODE
+      description: 'Four-character department code: a function-area prefix (PS, HL, FA, PT, ED, GG) and
+        a number, e.g. ''PS02'' = Corrections. Sort column of the Department level and the Department
+        Code attribute.'
+      data_type: VARCHAR(4)
+      meta:
+        label: Department Code
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        example_values:
+        - PS01
+        - PS02
+        - HL12
+        - GG21
+        values_complete: false
+      data_tests:
+      - not_null
+    - name: DEPARTMENT_NAME
+      description: Name of the department; the leaf of the Function Area > Bureau > Department hierarchy.
+        'Corrections' is one department in the Sheriff bureau; 'Debt Service' is a department (bureau
+        Debt Management) as well as an expense type and a fund.
+      data_type: VARCHAR(60)
+      meta:
+        label: Department Name
+        logical_type: name
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - department
+        - agency
+        - office
+        glossary_terms:
+        - Department
+        hierarchy:
+          name: Organization
+          level: Department
+        example_values:
+        - Corrections
+        - Behavioral Health Services
+        - Facilities Management
+        - Public Defender
+        - Clerk Elections
+        - Emergency Management & Regional Security
+        values_complete: false
+      data_tests:
+      - not_null
+    - name: BUREAU_NAME
+      description: The bureau or elected office the department belongs to (19 bureaus). 'The Sheriff'
+        means this bureau (four departments), not the Police Services department.
+      data_type: VARCHAR(40)
+      meta:
+        label: Bureau Name
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - bureau
+        - office
+        - elected office
+        glossary_terms:
+        - Bureau
+        allowed_values:
+        - value: Sheriff
+          meaning: 'Public Safety (elected): Police Services, Corrections, Court Services, Electronic
+            Monitoring'
+        - value: Chief Judge
+          meaning: 'Public Safety (elected): probation, juvenile detention, public guardian'
+        - value: State's Attorney
+          meaning: 'Public Safety (elected): Criminal Prosecution, Civil Actions'
+        - value: Public Defender
+          meaning: 'Public Safety (appointed): one department'
+        - value: Emergency Management
+          meaning: 'Public Safety (appointed): Emergency Management & Regional Security'
+        - value: County Health System
+          meaning: 'Health: two hospitals, ambulatory network, correctional health'
+        - value: Public Health
+          meaning: 'Health: Public Health, Behavioral Health Services'
+        - value: Bureau of Finance
+          meaning: 'Finance & Administration: six departments incl. Fixed Charges & Special Purpose'
+        - value: Bureau of Technology
+          meaning: 'Finance & Administration: three IT departments'
+        - value: Bureau of Human Resources
+          meaning: 'Finance & Administration: Human Resources'
+        - value: Assessor
+          meaning: Property & Taxation (elected)
+        - value: Treasurer
+          meaning: Property & Taxation (elected)
+        - value: County Clerk
+          meaning: 'Property & Taxation (elected): Clerk Vital Records, Clerk Elections'
+        - value: Recorder of Deeds
+          meaning: Property & Taxation (elected)
+        - value: Bureau of Economic Development
+          meaning: 'Economic Development: three departments'
+        - value: Transportation & Highways
+          meaning: 'Economic Development: Highway Maintenance, Transportation Planning'
+        - value: Board of Commissioners
+          meaning: 'General Government (elected): Board, County Auditor'
+        - value: Bureau of Asset Management
+          meaning: 'General Government: Facilities Management, Capital Planning'
+        - value: Debt Management
+          meaning: 'General Government: the Debt Service department'
+        hierarchy:
+          name: Organization
+          level: Bureau
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Sheriff
+          - Chief Judge
+          - State's Attorney
+          - Public Defender
+          - Emergency Management
+          - County Health System
+          - Public Health
+          - Bureau of Finance
+          - Bureau of Technology
+          - Bureau of Human Resources
+          - Assessor
+          - Treasurer
+          - County Clerk
+          - Recorder of Deeds
+          - Bureau of Economic Development
+          - Transportation & Highways
+          - Board of Commissioners
+          - Bureau of Asset Management
+          - Debt Management
+    - name: FUNCTION_AREA
+      description: 'Top level of the organization hierarchy: the county''s six functions.'
+      data_type: VARCHAR(30)
+      meta:
+        label: Function Area
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - function
+        - service area
+        glossary_terms:
+        - Function Area
+        allowed_values:
+        - value: Public Safety
+          meaning: Sheriff, Chief Judge, State's Attorney, Public Defender, Emergency Management
+        - value: Health
+          meaning: County Health System and Public Health
+        - value: Finance & Administration
+          meaning: Bureaus of Finance, Technology and Human Resources
+        - value: Property & Taxation
+          meaning: Assessor, Treasurer, County Clerk, Recorder of Deeds
+        - value: Economic Development
+          meaning: Bureau of Economic Development, Transportation & Highways
+        - value: General Government
+          meaning: Board of Commissioners, Bureau of Asset Management, Debt Management
+        hierarchy:
+          name: Organization
+          level: Function Area
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Public Safety
+          - Health
+          - Finance & Administration
+          - Property & Taxation
+          - Economic Development
+          - General Government
+    - name: OFFICE_TYPE
+      description: Whether the department reports to an elected official (Sheriff, Chief Judge, State's
+        Attorney, Assessor, Treasurer, County Clerk, Recorder of Deeds, Board of Commissioners) or is
+        appointed.
+      data_type: VARCHAR(20)
+      meta:
+        label: Office Type
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Elected Office
+        allowed_values:
+        - value: Elected Official
+          meaning: Reports to an independently elected office
+        - value: Appointed
+          meaning: Reports to the county executive
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Elected Official
+          - Appointed
+  - name: DIM_EXPENSE_TYPE
+    description: The eleven object classes money is budgeted and spent in, with a three-digit object code,
+      in the hierarchy Expense Category > Expense Type. Categories are Personnel, Operating, Capital,
+      Fixed Charges (debt service only) and Other.
+    meta:
+      label: Expense Type
+      role: dimension
+      scd_type: 0
+      grain: one row per object class (expense type)
+      business_purpose: Answers what the money is spent on, e.g. overtime versus salaries.
+      synonyms:
+      - object classes
+      - expense types
+      - line items
+      primary_key:
+      - EXPENSE_TYPE_KEY
+      row_count: 11
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_EXPENSE_TYPE (no CSV in
+          this bundle)
+        generator: 'not in this bundle: lakeshore-county-budget/data/generate.py (seed 42), referenced
+          by the SML repo README but not shipped in it'
+        method: Deterministic synthetic data for a fictional county, generated with seed 42 and loaded
+          by the original bundle's snowflake/load.sh. Described here from the repo DDL, the SML model
+          and its docs, and checked through the AtScale demo2 model; the rows themselves were not read.
+      known_limitations:
+      - Primary key declared in the DDL; uniqueness not verified against data in this backfill.
+      example_questions:
+      - How much debt service did the county pay in FY2026?
+      tags:
+      - dimension
+      - chart-of-accounts
+    columns:
+    - name: EXPENSE_TYPE_KEY
+      description: Surrogate primary key of the expense type (object class, one of eleven). FACT_BUDGET_ACTUAL.EXPENSE_TYPE_KEY
+        joins here; positions and revenue have no expense type.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Expense Type Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Expense
+          level: Expense Type
+      data_tests:
+      - not_null
+      - unique
+    - name: EXPENSE_TYPE_CODE
+      description: Three-digit object class code, 100 to 900; sort column of the Expense Type level.
+      data_type: VARCHAR(3)
+      meta:
+        label: Object Code
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Object Class
+        allowed_values:
+        - value: '100'
+          meaning: Salaries & Wages
+        - value: '110'
+          meaning: Overtime
+        - value: '200'
+          meaning: Employee Benefits
+        - value: '300'
+          meaning: Contractual Services
+        - value: '400'
+          meaning: Supplies & Materials
+        - value: '450'
+          meaning: Utilities
+        - value: '500'
+          meaning: Rental & Leasing
+        - value: '600'
+          meaning: Capital Outlay
+        - value: '700'
+          meaning: Debt Service
+        - value: '800'
+          meaning: Grants & Transfers
+        - value: '900'
+          meaning: Contingency
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - '100'
+          - '110'
+          - '200'
+          - '300'
+          - '400'
+          - '450'
+          - '500'
+          - '600'
+          - '700'
+          - '800'
+          - '900'
+    - name: EXPENSE_TYPE_NAME
+      description: The object class money is budgeted and spent in; leaf of the Expense hierarchy.
+      data_type: VARCHAR(30)
+      meta:
+        label: Expense Type Name
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - object class
+        - expense type
+        - line item
+        glossary_terms:
+        - Object Class
+        allowed_values:
+        - value: Salaries & Wages
+          meaning: Object 100, category Personnel
+        - value: Overtime
+          meaning: Object 110, category Personnel
+        - value: Employee Benefits
+          meaning: Object 200, category Personnel
+        - value: Contractual Services
+          meaning: Object 300, category Operating
+        - value: Supplies & Materials
+          meaning: Object 400, category Operating
+        - value: Utilities
+          meaning: Object 450, category Operating
+        - value: Rental & Leasing
+          meaning: Object 500, category Operating
+        - value: Capital Outlay
+          meaning: Object 600, category Capital
+        - value: Debt Service
+          meaning: Object 700, category Fixed Charges
+        - value: Grants & Transfers
+          meaning: Object 800, category Other
+        - value: Contingency
+          meaning: Object 900, category Other
+        hierarchy:
+          name: Expense
+          level: Expense Type
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Salaries & Wages
+          - Overtime
+          - Employee Benefits
+          - Contractual Services
+          - Supplies & Materials
+          - Utilities
+          - Rental & Leasing
+          - Capital Outlay
+          - Debt Service
+          - Grants & Transfers
+          - Contingency
+    - name: EXPENSE_CATEGORY
+      description: Top level of the Expense hierarchy.
+      data_type: VARCHAR(20)
+      meta:
+        label: Expense Category
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - expense category
+        glossary_terms:
+        - Object Class
+        allowed_values:
+        - value: Personnel
+          meaning: Salaries & Wages, Overtime, Employee Benefits
+        - value: Operating
+          meaning: Contractual Services, Supplies & Materials, Utilities, Rental & Leasing
+        - value: Capital
+          meaning: Capital Outlay
+        - value: Fixed Charges
+          meaning: Debt Service only
+        - value: Other
+          meaning: Grants & Transfers, Contingency
+        hierarchy:
+          name: Expense
+          level: Expense Category
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Personnel
+          - Operating
+          - Capital
+          - Fixed Charges
+          - Other
+  - name: FACT_BUDGET_ACTUAL
+    description: Monthly budget and actuals by fund, department and expense type, FY2023 to FY2026 through
+      October 2026. ALLOTMENT_AMOUNT is the adopted appropriation spread over the twelve fiscal months
+      (debt service on its 1 Dec / 1 Jun schedule), AMENDMENT_AMOUNT is a supplemental booked in the month
+      of approval, EXPENDITURE_AMOUNT is cash spent and ENCUMBRANCE_AMOUNT is new commitments issued.
+      Every amount is a monthly flow and is additive; the semantic model adds three calculated columns
+      (adjusted budget, budget variance, available balance).
+    meta:
+      label: Budget and Actual
+      role: fact
+      fact_type: periodic_snapshot
+      grain: one row per month-end x fund x department x expense type
+      business_purpose: 'The single source for budget versus actual: spend, adopted and adjusted budget,
+        variance and percent spent by any fund, organization or object class and any fiscal period.'
+      synonyms:
+      - budget vs actual
+      - ledger
+      - spend
+      primary_key:
+      - BUDGET_ACTUAL_KEY
+      natural_key:
+      - DATE_KEY
+      - FUND_KEY
+      - DEPARTMENT_KEY
+      - EXPENSE_TYPE_KEY
+      row_count: 16223
+      time_column: DATE_KEY
+      refresh_cadence: static synthetic demo data, monthly grain, through 2026-10-31
+      lineage:
+        source_file: Snowflake LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL (no CSV in
+          this bundle)
+        generator: 'not in this bundle: lakeshore-county-budget/data/generate.py (seed 42), referenced
+          by the SML repo README but not shipped in it'
+        method: Deterministic synthetic data for a fictional county, generated with seed 42 and loaded
+          by the original bundle's snowflake/load.sh. Described here from the repo DDL, the SML model
+          and its docs, and checked through the AtScale demo2 model; the rows themselves were not read.
+      known_limitations:
+      - 'No rows for FY2026 M12 (November 2026): FY2026 totals are fiscal year to date, and the full-year
+        FY2026 adopted budget is not in the data.'
+      - Rows exist only where there is activity (e.g. Debt Service only in December and June).
+      - Row count 16,223 is from use_case.md, not verified in this backfill.
+      - Primary key declared in the DDL; uniqueness not verified against data in this backfill.
+      example_questions:
+      - How much has the General Fund spent in FY2026, and how does that compare to budget?
+      - Which departments are over budget fiscal year to date?
+      tags:
+      - fact
+      - budget
+      - actuals
+      - monthly
+      derived_columns:
+      - name: ADJUSTED_BUDGET_AMOUNT
+        expression: FACT_BUDGET_ACTUAL.ALLOTMENT_AMOUNT + FACT_BUDGET_ACTUAL.AMENDMENT_AMOUNT
+        description: 'SML calculated column on FACT_BUDGET_ACTUAL (not in the warehouse table): ALLOTMENT_AMOUNT
+          + AMENDMENT_AMOUNT, the adjusted budget for the month in USD. The figure every variance is measured
+          against. Additive.'
+      - name: BUDGET_VARIANCE_AMOUNT
+        expression: FACT_BUDGET_ACTUAL.ALLOTMENT_AMOUNT + FACT_BUDGET_ACTUAL.AMENDMENT_AMOUNT - FACT_BUDGET_ACTUAL.EXPENDITURE_AMOUNT
+        description: 'SML calculated column (not in the warehouse table): ALLOTMENT_AMOUNT + AMENDMENT_AMOUNT
+          - EXPENDITURE_AMOUNT, in USD. Negative means over budget. Additive, so it can be summed over
+          any period and slice.'
+      - name: AVAILABLE_BALANCE_AMOUNT
+        expression: FACT_BUDGET_ACTUAL.ALLOTMENT_AMOUNT + FACT_BUDGET_ACTUAL.AMENDMENT_AMOUNT - FACT_BUDGET_ACTUAL.EXPENDITURE_AMOUNT
+          - FACT_BUDGET_ACTUAL.ENCUMBRANCE_AMOUNT
+        description: 'SML calculated column (not in the warehouse table): ALLOTMENT_AMOUNT + AMENDMENT_AMOUNT
+          - EXPENDITURE_AMOUNT - ENCUMBRANCE_AMOUNT, in USD: what is left to commit. Additive.'
+    columns:
+    - name: BUDGET_ACTUAL_KEY
+      description: 'Surrogate primary key of the budget-and-actual row: one row per month-end x fund x
+        department x expense type with activity. Not meaningful to users.'
+      data_type: NUMBER(10,0)
+      meta:
+        label: Budget Actual Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - unique
+    - name: DATE_KEY
+      description: 'Month-end day of the row as an integer YYYYMMDD, e.g. 20261031 for October 2026 (FY2026
+        M11). It joins to DIM_DATE.DATE_KEY, the Day leaf shared by the Fiscal Calendar and Calendar hierarchies,
+        and is always the last day of a month: facts are monthly. Group and filter time through DIM_DATE
+        (FISCAL_YEAR_KEY, FISCAL_MONTH_OF_YEAR) rather than on this key. Rows exist only where there is
+        activity, e.g. Debt Service has rows only in the payment months (December and June).'
+      data_type: NUMBER(8,0)
+      meta:
+        label: Month-End Date Key
+        logical_type: date
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - month end
+        - period
+        - date key
+        glossary_terms:
+        - Fiscal Year
+        range:
+          min: '20221231'
+          max: '20261031'
+        hierarchy:
+          name: Fiscal Calendar
+          level: Day
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('lakeshore_county_budget', 'DIM_DATE')
+          field: DATE_KEY
+    - name: FUND_KEY
+      description: Fund the appropriation and spending belong to; joins to DIM_FUND.FUND_KEY (Fund level).
+      data_type: NUMBER(4,0)
+      meta:
+        label: Fund Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fund
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('lakeshore_county_budget', 'DIM_FUND')
+          field: FUND_KEY
+    - name: DEPARTMENT_KEY
+      description: Department that holds the appropriation and spends it; joins to DIM_DEPARTMENT.DEPARTMENT_KEY
+        (Department level of Function Area > Bureau > Department).
+      data_type: NUMBER(4,0)
+      meta:
+        label: Department Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Department
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('lakeshore_county_budget', 'DIM_DEPARTMENT')
+          field: DEPARTMENT_KEY
+    - name: EXPENSE_TYPE_KEY
+      description: Object class of the appropriation and spending; joins to DIM_EXPENSE_TYPE.EXPENSE_TYPE_KEY.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Expense Type Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Object Class
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('lakeshore_county_budget', 'DIM_EXPENSE_TYPE')
+          field: EXPENSE_TYPE_KEY
+    - name: FISCAL_YEAR
+      description: Fiscal year of the row (2023 to 2026), copied from DIM_DATE.FISCAL_YEAR_KEY for convenience.
+        The semantic model does not use it; it uses the Date Dimension.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Fiscal Year (denormalised)
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fiscal Year
+        range:
+          min: 2023
+          max: 2026
+      data_tests:
+      - not_null
+    - name: FISCAL_MONTH
+      description: Month number within the fiscal year (1 = December ... 11 = October, 12 = November),
+        copied from DIM_DATE.FISCAL_MONTH_OF_YEAR. FY2026 rows stop at 11.
+      data_type: NUMBER(2,0)
+      meta:
+        label: Fiscal Month (denormalised)
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 12
+      data_tests:
+      - not_null
+    - name: ALLOTMENT_AMOUNT
+      description: 'The month''s share of the appropriation the Board adopted (the allotment), in USD.
+        The adopted budget is spread evenly over the twelve fiscal months, except debt service, which
+        is allotted on its 1 December / 1 June payment schedule; so the sum over a fiscal year is the
+        adopted budget and the sum through October is the year-to-date allotment. Additive. It excludes
+        amendments: compare spend to ALLOTMENT_AMOUNT + AMENDMENT_AMOUNT (Adjusted Budget), never to this
+        column alone. FY2026 through October, all funds: $3,722,197,405.74.'
+      data_type: NUMBER(16,2)
+      meta:
+        label: Allotment Amount
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0.00
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - allotment
+        - adopted budget
+        - appropriation
+        - original budget
+        glossary_terms:
+        - Adopted Budget
+        - Allotment
+      data_tests:
+      - not_null
+    - name: AMENDMENT_AMOUNT
+      description: 'Supplemental appropriation or transfer approved by the Board after adoption, booked
+        in the month of approval, in USD. Zero for most rows. Additive. FY2026: $24,000,000.00, of which
+        $18,000,000.00 is the April 2026 (FY2026 M05) Grants Fund supplemental for Behavioral Health Services.'
+      data_type: NUMBER(16,2)
+      meta:
+        label: Amendment Amount
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0.00
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - amendment
+        - supplemental
+        - budget transfer
+        glossary_terms:
+        - Budget Amendment
+      data_tests:
+      - not_null
+    - name: EXPENDITURE_AMOUNT
+      description: 'Cash spent in the month, in USD. Additive across months, funds, departments and expense
+        types. FY2026 through October: $3,648,602,152.93 all funds; $1,563,534,724.83 General Fund. Sum
+        it over FISCAL years (DIM_DATE.FISCAL_YEAR_KEY), not calendar years.'
+      data_type: NUMBER(16,2)
+      meta:
+        label: Expenditure Amount
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0.00
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - spend
+        - spending
+        - actuals
+        - expenditures
+        - outlays
+        glossary_terms:
+        - Expenditure
+      data_tests:
+      - not_null
+    - name: ENCUMBRANCE_AMOUNT
+      description: 'New purchase-order commitments issued in the month (contracts, capital, supplies),
+        in USD. Issued amounts, not an open balance, so summing over months gives commitments issued,
+        not commitments outstanding. FY2026 through October: $143,392,269.10.'
+      data_type: NUMBER(16,2)
+      meta:
+        label: Encumbrance Amount
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0.00
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - encumbrances
+        - commitments
+        - purchase orders
+        glossary_terms:
+        - Encumbrance
+      data_tests:
+      - not_null
+    - name: TRANSACTION_COUNT
+      description: 'Number of payment transactions in the month for the fund, department and expense type.
+        Additive. FY2026 through October: 20,785.'
+      data_type: NUMBER(8,0)
+      meta:
+        label: Transaction Count
+        logical_type: count
+        semantic_role: measure
+        unit: transactions
+        format: '#,##0'
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - transactions
+        - payments
+      data_tests:
+      - not_null
+  - name: FACT_POSITION_SNAPSHOT
+    description: 'Month-end snapshot of budgeted, filled and vacant full-time-equivalent positions by
+      department, fund and position class. The FTE columns are balances, not flows: the value for a period
+      is the last month-end in it, and they must never be summed across months.'
+    meta:
+      label: Position Snapshot
+      role: fact
+      fact_type: periodic_snapshot
+      grain: one row per month-end x department x fund x position class
+      business_purpose: Answers headcount and vacancy questions and explains overtime pressure where vacancies
+        are high.
+      synonyms:
+      - positions
+      - headcount
+      - FTE snapshot
+      primary_key:
+      - POSITION_SNAPSHOT_KEY
+      natural_key:
+      - DATE_KEY
+      - DEPARTMENT_KEY
+      - FUND_KEY
+      - POSITION_CLASS_KEY
+      time_column: DATE_KEY
+      refresh_cadence: static synthetic demo data, monthly snapshots, through 2026-10-31
+      lineage:
+        source_file: Snowflake LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT (no CSV
+          in this bundle)
+        generator: 'not in this bundle: lakeshore-county-budget/data/generate.py (seed 42), referenced
+          by the SML repo README but not shipped in it'
+        method: Deterministic synthetic data for a fictional county, generated with seed 42 and loaded
+          by the original bundle's snowflake/load.sh. Described here from the repo DDL, the SML model
+          and its docs, and checked through the AtScale demo2 model; the rows themselves were not read.
+      known_limitations:
+      - 'Row count unknown: use_case.md gives 1,927 for a month-end x department x fund grain that predates
+        the position class key, so it is probably stale.'
+      - Debt Service and Fixed Charges & Special Purpose have no positions.
+      - Primary key declared in the DDL; uniqueness not verified against data in this backfill.
+      example_questions:
+      - How many budgeted positions does the Sheriff have in FY2026, and how many are filled?
+      tags:
+      - fact
+      - positions
+      - snapshot
+      - semi-additive
+    columns:
+    - name: POSITION_SNAPSHOT_KEY
+      description: 'Surrogate primary key of the snapshot row: one row per month-end x department x fund
+        x position class.'
+      data_type: NUMBER(10,0)
+      meta:
+        label: Position Snapshot Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - unique
+    - name: DATE_KEY
+      description: 'Month-end day of the row as an integer YYYYMMDD, e.g. 20261031 for October 2026 (FY2026
+        M11). It joins to DIM_DATE.DATE_KEY, the Day leaf shared by the Fiscal Calendar and Calendar hierarchies,
+        and is always the last day of a month: facts are monthly. Group and filter time through DIM_DATE
+        (FISCAL_YEAR_KEY, FISCAL_MONTH_OF_YEAR) rather than on this key. For positions it is the snapshot
+        date: take the last one in a period.'
+      data_type: NUMBER(8,0)
+      meta:
+        label: Month-End Date Key
+        logical_type: date
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - month end
+        - period
+        - date key
+        glossary_terms:
+        - Fiscal Year
+        range:
+          min: '20221231'
+          max: '20261031'
+        hierarchy:
+          name: Fiscal Calendar
+          level: Day
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('lakeshore_county_budget', 'DIM_DATE')
+          field: DATE_KEY
+    - name: DEPARTMENT_KEY
+      description: Department the positions belong to; joins to DIM_DEPARTMENT.DEPARTMENT_KEY. Debt Service
+        and Fixed Charges & Special Purpose have no positions.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Department Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Department
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('lakeshore_county_budget', 'DIM_DEPARTMENT')
+          field: DEPARTMENT_KEY
+    - name: FUND_KEY
+      description: Fund that pays for the positions; joins to DIM_FUND.FUND_KEY.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Fund Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fund
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('lakeshore_county_budget', 'DIM_FUND')
+          field: FUND_KEY
+    - name: POSITION_CLASS_KEY
+      description: Class of the positions (Sworn, Civilian, Clinical, Administrative, Skilled Trades);
+        joins to DIM_POSITION_CLASS.POSITION_CLASS_KEY.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Position Class Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Position Class
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('lakeshore_county_budget', 'DIM_POSITION_CLASS')
+          field: POSITION_CLASS_KEY
+    - name: FISCAL_YEAR
+      description: Fiscal year of the snapshot (2023 to 2026), copied from DIM_DATE. Not used by the semantic
+        model.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Fiscal Year (denormalised)
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fiscal Year
+        range:
+          min: 2023
+          max: 2026
+      data_tests:
+      - not_null
+    - name: FISCAL_MONTH
+      description: Month number within the fiscal year of the snapshot (1 = December ... 11 = October).
+      data_type: NUMBER(2,0)
+      meta:
+        label: Fiscal Month (denormalised)
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 12
+      data_tests:
+      - not_null
+    - name: BUDGETED_FTE
+      description: 'Budgeted full-time-equivalent positions at month end. A balance: the value for any
+        period is the LAST month-end in it (2026-10-31 for FY2026), summed across departments, funds and
+        classes but never across months. Sheriff bureau at 2026-10-31: 5,338.1; county: 20,783.4. Summing
+        the Sheriff''s FY2026 months gives 58,719.1, eleven times the truth.'
+      data_type: NUMBER(9,1)
+      meta:
+        label: Budgeted FTE
+        logical_type: decimal
+        semantic_role: measure
+        unit: FTE
+        format: '#,##0.0'
+        aggregation: sum
+        additivity: semi_additive
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - budgeted positions
+        - authorized positions
+        - headcount budget
+        - FTEs
+        glossary_terms:
+        - Budgeted Positions
+        - Full-Time Equivalent
+        caveats:
+        - 'Month-end balance: sum across departments, funds and classes; never across months.'
+      data_tests:
+      - not_null
+    - name: FILLED_FTE
+      description: 'Filled full-time-equivalent positions at month end; take the last month-end in a period,
+        never a sum over months. Sheriff bureau at 2026-10-31: 4,471.7; county: 18,578.3.'
+      data_type: NUMBER(9,1)
+      meta:
+        label: Filled FTE
+        logical_type: decimal
+        semantic_role: measure
+        unit: FTE
+        format: '#,##0.0'
+        aggregation: sum
+        additivity: semi_additive
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - filled positions
+        - headcount
+        - employees
+        glossary_terms:
+        - Filled Positions
+        - Full-Time Equivalent
+        caveats:
+        - 'Month-end balance: sum across departments, funds and classes; never across months.'
+      data_tests:
+      - not_null
+    - name: VACANT_FTE
+      description: 'Budgeted minus filled FTE at month end; take the last month-end in a period. Corrections
+        at 2026-10-31: 639.8 of 2,971.4; county 2,205.1. Divide SUM(VACANT_FTE) by SUM(BUDGETED_FTE) at
+        one month-end for the vacancy rate.'
+      data_type: NUMBER(9,1)
+      meta:
+        label: Vacant FTE
+        logical_type: decimal
+        semantic_role: measure
+        unit: FTE
+        format: '#,##0.0'
+        aggregation: sum
+        additivity: semi_additive
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - vacancies
+        - vacant positions
+        - open positions
+        glossary_terms:
+        - Vacant Positions
+        - Vacancy Rate
+        caveats:
+        - 'Month-end balance: sum across departments, funds and classes; never across months.'
+      data_tests:
+      - not_null
+  - name: DIM_POSITION_CLASS
+    description: The five position classes (Sworn, Civilian, Clinical, Administrative, Skilled Trades)
+      with their bargaining unit, in the hierarchy Bargaining Unit > Position Class. Applies to the position
+      snapshot only.
+    meta:
+      label: Position Class
+      role: dimension
+      scd_type: 0
+      grain: one row per position class
+      business_purpose: Splits headcount and vacancy by kind of job and union coverage.
+      synonyms:
+      - job classes
+      primary_key:
+      - POSITION_CLASS_KEY
+      row_count: 5
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_POSITION_CLASS (no CSV in
+          this bundle)
+        generator: 'not in this bundle: lakeshore-county-budget/data/generate.py (seed 42), referenced
+          by the SML repo README but not shipped in it'
+        method: Deterministic synthetic data for a fictional county, generated with seed 42 and loaded
+          by the original bundle's snowflake/load.sh. Described here from the repo DDL, the SML model
+          and its docs, and checked through the AtScale demo2 model; the rows themselves were not read.
+      known_limitations:
+      - Primary key declared in the DDL; uniqueness not verified against data in this backfill.
+      example_questions:
+      - Which position class has the highest vacancy rate?
+      tags:
+      - dimension
+      - positions
+    columns:
+    - name: POSITION_CLASS_KEY
+      description: Surrogate primary key of the position class (one of five); FACT_POSITION_SNAPSHOT.POSITION_CLASS_KEY
+        joins here.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Position Class Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Position Class
+          level: Position Class
+      data_tests:
+      - not_null
+      - unique
+    - name: POSITION_CLASS_NAME
+      description: Class of a budgeted position; leaf of the Bargaining Unit > Position Class hierarchy.
+        Applies to the position measures only; budget and revenue measures are empty by it.
+      data_type: VARCHAR(20)
+      meta:
+        label: Position Class
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - job class
+        - position type
+        glossary_terms:
+        - Position Class
+        allowed_values:
+        - value: Sworn
+          meaning: Police, corrections and court officers (Represented)
+        - value: Civilian
+          meaning: Non-sworn staff (Represented)
+        - value: Clinical
+          meaning: Hospital and health staff (Represented)
+        - value: Administrative
+          meaning: Administrative staff (Non-represented)
+        - value: Skilled Trades
+          meaning: Trades and maintenance (Represented)
+        hierarchy:
+          name: Position Class
+          level: Position Class
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Sworn
+          - Civilian
+          - Clinical
+          - Administrative
+          - Skilled Trades
+    - name: BARGAINING_UNIT
+      description: Whether the class is covered by a collective bargaining agreement; top of the Position
+        Class hierarchy.
+      data_type: VARCHAR(20)
+      meta:
+        label: Bargaining Unit
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - union status
+        glossary_terms:
+        - Bargaining Unit
+        allowed_values:
+        - value: Represented
+          meaning: Covered by a collective bargaining agreement
+        - value: Non-represented
+          meaning: Not covered by a collective bargaining agreement
+        hierarchy:
+          name: Position Class
+          level: Bargaining Unit
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Represented
+          - Non-represented
+  - name: DIM_REVENUE_SOURCE
+    description: The fifteen revenue sources in the hierarchy Revenue Category > Revenue Source, with
+      a revenue account code R100 to R430. Applies to the revenue fact only.
+    meta:
+      label: Revenue Source
+      role: dimension
+      scd_type: 0
+      grain: one row per revenue source
+      business_purpose: Answers where the county's money comes from and which sources are behind estimate.
+      synonyms:
+      - revenue lines
+      primary_key:
+      - REVENUE_SOURCE_KEY
+      row_count: 15
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_REVENUE_SOURCE (no CSV in
+          this bundle)
+        generator: 'not in this bundle: lakeshore-county-budget/data/generate.py (seed 42), referenced
+          by the SML repo README but not shipped in it'
+        method: Deterministic synthetic data for a fictional county, generated with seed 42 and loaded
+          by the original bundle's snowflake/load.sh. Described here from the repo DDL, the SML model
+          and its docs, and checked through the AtScale demo2 model; the rows themselves were not read.
+      known_limitations:
+      - Primary key declared in the DDL; uniqueness not verified against data in this backfill.
+      example_questions:
+      - Which General Fund revenue sources are behind estimate?
+      tags:
+      - dimension
+      - revenue
+    columns:
+    - name: REVENUE_SOURCE_KEY
+      description: Surrogate primary key of the revenue source (one of fifteen); FACT_REVENUE.REVENUE_SOURCE_KEY
+        joins here.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Revenue Source Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Revenue
+          level: Revenue Source
+      data_tests:
+      - not_null
+      - unique
+    - name: REVENUE_SOURCE_CODE
+      description: Revenue account code, R100 to R430; sort column of the Revenue Source level.
+      data_type: VARCHAR(4)
+      meta:
+        label: Revenue Source Code
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Revenue Source
+        allowed_values:
+        - value: R100
+          meaning: Property Tax
+        - value: R110
+          meaning: Sales Tax
+        - value: R120
+          meaning: Motor Fuel Tax
+        - value: R130
+          meaning: Other Taxes
+        - value: R200
+          meaning: State Shared Revenue
+        - value: R210
+          meaning: Federal Grants
+        - value: R220
+          meaning: State Grants
+        - value: R230
+          meaning: Medicaid Reimbursement
+        - value: R300
+          meaning: Patient Service Revenue
+        - value: R310
+          meaning: Fees & Licenses
+        - value: R320
+          meaning: Fines & Forfeitures
+        - value: R400
+          meaning: Investment Income
+        - value: R410
+          meaning: Bond Proceeds
+        - value: R420
+          meaning: Transfers In
+        - value: R430
+          meaning: Miscellaneous
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - R100
+          - R110
+          - R120
+          - R130
+          - R200
+          - R210
+          - R220
+          - R230
+          - R300
+          - R310
+          - R320
+          - R400
+          - R410
+          - R420
+          - R430
+    - name: REVENUE_SOURCE_NAME
+      description: The source county revenue is budgeted and collected in; leaf of the Revenue hierarchy.
+      data_type: VARCHAR(30)
+      meta:
+        label: Revenue Source
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - revenue source
+        - revenue line
+        glossary_terms:
+        - Revenue Source
+        allowed_values:
+        - value: Property Tax
+          meaning: Code R100, category Taxes
+        - value: Sales Tax
+          meaning: Code R110, category Taxes
+        - value: Motor Fuel Tax
+          meaning: Code R120, category Taxes
+        - value: Other Taxes
+          meaning: Code R130, category Taxes
+        - value: State Shared Revenue
+          meaning: Code R200, category Intergovernmental
+        - value: Federal Grants
+          meaning: Code R210, category Intergovernmental
+        - value: State Grants
+          meaning: Code R220, category Intergovernmental
+        - value: Medicaid Reimbursement
+          meaning: Code R230, category Intergovernmental
+        - value: Patient Service Revenue
+          meaning: Code R300, category Charges for Services
+        - value: Fees & Licenses
+          meaning: Code R310, category Charges for Services
+        - value: Fines & Forfeitures
+          meaning: Code R320, category Charges for Services
+        - value: Investment Income
+          meaning: Code R400, category Other Financing
+        - value: Bond Proceeds
+          meaning: Code R410, category Other Financing
+        - value: Transfers In
+          meaning: Code R420, category Other Financing
+        - value: Miscellaneous
+          meaning: Code R430, category Other Financing
+        hierarchy:
+          name: Revenue
+          level: Revenue Source
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Property Tax
+          - Sales Tax
+          - Motor Fuel Tax
+          - Other Taxes
+          - State Shared Revenue
+          - Federal Grants
+          - State Grants
+          - Medicaid Reimbursement
+          - Patient Service Revenue
+          - Fees & Licenses
+          - Fines & Forfeitures
+          - Investment Income
+          - Bond Proceeds
+          - Transfers In
+          - Miscellaneous
+    - name: REVENUE_CATEGORY
+      description: Top level of the Revenue hierarchy.
+      data_type: VARCHAR(25)
+      meta:
+        label: Revenue Category
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Revenue Source
+        allowed_values:
+        - value: Taxes
+          meaning: Property, sales, motor fuel and other taxes
+        - value: Intergovernmental
+          meaning: State shared revenue, federal and state grants, Medicaid
+        - value: Charges for Services
+          meaning: Patient service revenue, fees and licenses, fines
+        - value: Other Financing
+          meaning: Investment income, bond proceeds, transfers in, miscellaneous
+        hierarchy:
+          name: Revenue
+          level: Revenue Category
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Taxes
+          - Intergovernmental
+          - Charges for Services
+          - Other Financing
+  - name: FACT_REVENUE
+    description: Monthly revenue budget (estimate) and actual collections by fund and revenue source,
+      FY2023 to FY2026 through October 2026. The budget is allotted on each source's expected collection
+      pattern, so year-to-date sums compare like for like. Revenue is by fund, not by department.
+    meta:
+      label: Revenue
+      role: fact
+      fact_type: periodic_snapshot
+      grain: one row per month-end x fund x revenue source
+      business_purpose: 'Adds the revenue side: collections against estimate and the operating result
+        (Net Position) by fund.'
+      synonyms:
+      - revenue
+      - collections
+      primary_key:
+      - REVENUE_KEY
+      natural_key:
+      - DATE_KEY
+      - FUND_KEY
+      - REVENUE_SOURCE_KEY
+      time_column: DATE_KEY
+      refresh_cadence: static synthetic demo data, monthly grain, through 2026-10-31
+      lineage:
+        source_file: Snowflake LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_REVENUE (no CSV in this
+          bundle)
+        generator: 'not in this bundle: lakeshore-county-budget/data/generate.py (seed 42), referenced
+          by the SML repo README but not shipped in it'
+        method: Deterministic synthetic data for a fictional county, generated with seed 42 and loaded
+          by the original bundle's snowflake/load.sh. Described here from the repo DDL, the SML model
+          and its docs, and checked through the AtScale demo2 model; the rows themselves were not read.
+      known_limitations:
+      - use_case.md calls revenue out of scope and does not list this table; it was added to the model
+        later (SML README). Row count unknown.
+      - 'No department or expense type: revenue measures are empty by them.'
+      - Primary key declared in the DDL; uniqueness not verified against data in this backfill.
+      example_questions:
+      - How much of the General Fund revenue budget has been collected in FY2026?
+      tags:
+      - fact
+      - revenue
+      - monthly
+      derived_columns:
+      - name: REVENUE_VARIANCE_AMOUNT
+        expression: FACT_REVENUE.REVENUE_ACTUAL_AMOUNT - FACT_REVENUE.REVENUE_BUDGET_AMOUNT
+        description: 'SML calculated column (not in the warehouse table): REVENUE_ACTUAL_AMOUNT - REVENUE_BUDGET_AMOUNT,
+          in USD. Negative means collections are behind the estimate. Note the sign is the opposite of
+          the expenditure Budget Variance (budget minus actual). Additive.'
+    columns:
+    - name: REVENUE_KEY
+      description: 'Surrogate primary key of the revenue row: one row per month-end x fund x revenue source.'
+      data_type: NUMBER(10,0)
+      meta:
+        label: Revenue Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - unique
+    - name: DATE_KEY
+      description: 'Month-end day of the row as an integer YYYYMMDD, e.g. 20261031 for October 2026 (FY2026
+        M11). It joins to DIM_DATE.DATE_KEY, the Day leaf shared by the Fiscal Calendar and Calendar hierarchies,
+        and is always the last day of a month: facts are monthly. Group and filter time through DIM_DATE
+        (FISCAL_YEAR_KEY, FISCAL_MONTH_OF_YEAR) rather than on this key.'
+      data_type: NUMBER(8,0)
+      meta:
+        label: Month-End Date Key
+        logical_type: date
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - month end
+        - period
+        - date key
+        glossary_terms:
+        - Fiscal Year
+        range:
+          min: '20221231'
+          max: '20261031'
+        hierarchy:
+          name: Fiscal Calendar
+          level: Day
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('lakeshore_county_budget', 'DIM_DATE')
+          field: DATE_KEY
+    - name: FUND_KEY
+      description: Fund the revenue is credited to; joins to DIM_FUND.FUND_KEY. Revenue has no department.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Fund Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fund
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('lakeshore_county_budget', 'DIM_FUND')
+          field: FUND_KEY
+    - name: REVENUE_SOURCE_KEY
+      description: Revenue source; joins to DIM_REVENUE_SOURCE.REVENUE_SOURCE_KEY.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Revenue Source Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Revenue Source
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('lakeshore_county_budget', 'DIM_REVENUE_SOURCE')
+          field: REVENUE_SOURCE_KEY
+    - name: FISCAL_YEAR
+      description: Fiscal year of the row (2023 to 2026), copied from DIM_DATE. Not used by the semantic
+        model.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Fiscal Year (denormalised)
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fiscal Year
+        range:
+          min: 2023
+          max: 2026
+      data_tests:
+      - not_null
+    - name: FISCAL_MONTH
+      description: Month number within the fiscal year (1 = December ... 11 = October).
+      data_type: NUMBER(2,0)
+      meta:
+        label: Fiscal Month (denormalised)
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 12
+      data_tests:
+      - not_null
+    - name: REVENUE_BUDGET_AMOUNT
+      description: 'The month''s share of the adopted revenue estimate, in USD, allotted on each source''s
+        expected collection pattern (property tax in two instalments, March and August; bond proceeds
+        in one February issuance; grants quarterly). A fiscal-year sum is the adopted revenue budget;
+        a year-to-date sum is the year-to-date estimate. Additive. General Fund FY2026 through October:
+        $1,677,314,358.95.'
+      data_type: NUMBER(16,2)
+      meta:
+        label: Revenue Budget Amount
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0.00
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - revenue estimate
+        - budgeted revenue
+        - revenue budget
+        glossary_terms:
+        - Revenue Budget
+      data_tests:
+      - not_null
+    - name: REVENUE_ACTUAL_AMOUNT
+      description: 'Revenue collected in the month, in USD. Additive. General Fund FY2026 through October:
+        $1,657,014,305.47.'
+      data_type: NUMBER(16,2)
+      meta:
+        label: Revenue Actual Amount
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0.00
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - revenue
+        - collections
+        - receipts
+        glossary_terms:
+        - Revenue Actual
+      data_tests:
+      - not_null

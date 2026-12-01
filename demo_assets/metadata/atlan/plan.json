@@ -1,0 +1,912 @@
+{
+  "slug": "lakeshore_county_budget",
+  "connector": "snowflake",
+  "database": "LAKESHORE_COUNTY_BUDGET_DEMO",
+  "schema": "COUNTY_BUDGET",
+  "glossary": {
+    "name": "County Budget versus Actual (demo)",
+    "description": "Synthetic budget-versus-actual data for a fictional large metropolitan county whose fiscal year runs 1 December to 30 November. Three monthly facts (budget and actuals by fund, department and object class; month-end position snapshots; revenue by fund and source) sit on six dimensions (date with fiscal and calendar hierarchies, fund, 43 departments in 19 bureaus and 6 function areas, 11 expense types, 5 position classes, 15 revenue sources), FY2023 to FY2026 through 31 October 2026. It answers how much each fund, department or bureau has spent against its adopted and adjusted budget, who is over budget year to date, how spending grew against the prior fiscal year, and how many positions are budgeted, filled and vacant. The data lives in Snowflake (LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET) behind an AtScale SML model; this catalog was backfilled from that model and its docs, without reading the data."
+  },
+  "terms": [
+    {
+      "name": "Fiscal Year",
+      "abbreviation": "FY",
+      "description": "The county's budget year, 1 December to 30 November, named for the calendar year it ends in: FY2026 = 2025-12-01 to 2026-11-30. Business rules: '2026' in a budget question means FY2026 unless the user says calendar year. Synonyms: FY, budget year."
+    },
+    {
+      "name": "Fiscal Year to Date",
+      "abbreviation": "FYTD",
+      "description": "From 1 December of the fiscal year through the selected month; as of the data, FY2026 M01..M11 (2025-12-01 to 2026-10-31), 91.7% of the year. Synonyms: FYTD, YTD, year to date. Metrics: expenditures_fiscal_ytd, adjusted_budget_fiscal_ytd."
+    },
+    {
+      "name": "Prior Fiscal Year",
+      "abbreviation": "",
+      "description": "The same fiscal period one year earlier (FY2026 M11 -> FY2025 M11). Synonyms: last fiscal year, prior year, PY. Metrics: expenditures_prior_fiscal_year, expenditures_fiscal_ytd_prior_year."
+    },
+    {
+      "name": "Calendar Year",
+      "abbreviation": "",
+      "description": "January to December. Exists only to contrast with the fiscal year; December belongs to the next fiscal year. Business rules: Never use for budget reporting: debt service in calendar 2026 ($123.5M) is half the FY2026 figure. Synonyms: CY, calendar 2026. Metrics: expenditures_calendar_ytd, expenditures_prior_calendar_year."
+    },
+    {
+      "name": "Adopted Budget",
+      "abbreviation": "",
+      "description": "The appropriation the Board adopted for the fiscal year, before amendments. Synonyms: original budget, appropriation. Metrics: adopted_budget."
+    },
+    {
+      "name": "Allotment",
+      "abbreviation": "",
+      "description": "The adopted budget spread over the twelve fiscal months (evenly, debt service on its payment schedule), so a year-to-date sum is the year-to-date budget. Synonyms: monthly allotment, YTD allotment. Metrics: adopted_budget."
+    },
+    {
+      "name": "Budget Amendment",
+      "abbreviation": "",
+      "description": "A supplemental appropriation or transfer approved after adoption, in the month of approval. Synonyms: supplemental, amendment, transfer. Metrics: budget_amendments."
+    },
+    {
+      "name": "Adjusted Budget",
+      "abbreviation": "",
+      "description": "Adopted budget plus amendments: the budget every variance is measured against. Business rules: Every variance and percent spent uses the adjusted budget, never the adopted one. Synonyms: revised budget, current budget, budget. Metrics: adjusted_budget, adjusted_budget_fiscal_ytd."
+    },
+    {
+      "name": "Expenditure",
+      "abbreviation": "",
+      "description": "Cash spent in the month. Synonyms: spend, actuals, outlays. Metrics: expenditures, expenditures_fiscal_ytd."
+    },
+    {
+      "name": "Encumbrance",
+      "abbreviation": "",
+      "description": "A purchase-order commitment issued in the month; issued amounts, not an open balance. Synonyms: commitment, PO. Metrics: encumbrances."
+    },
+    {
+      "name": "Budget Variance",
+      "abbreviation": "",
+      "description": "Adjusted budget minus expenditures; negative means over budget. Business rules: 'Over budget' = negative variance against the adjusted budget, fiscal year to date. Synonyms: variance, over budget, under budget. Metrics: budget_variance, budget_variance_fiscal_ytd."
+    },
+    {
+      "name": "Available Balance",
+      "abbreviation": "",
+      "description": "Adjusted budget minus expenditures minus encumbrances: what is left to commit. Synonyms: remaining budget. Metrics: available_balance."
+    },
+    {
+      "name": "Percent of Budget Spent",
+      "abbreviation": "",
+      "description": "Expenditures divided by adjusted budget for the same period (ratio of sums). Business rules: Against a year-to-date allotment, 100% means on pace. Synonyms: percent spent, burn rate. Metrics: percent_of_budget_spent, percent_of_budget_spent_fiscal_ytd."
+    },
+    {
+      "name": "Share of Year Elapsed",
+      "abbreviation": "",
+      "description": "Fraction of the fiscal year closed in the data: 11 / 12 = 91.7% as of 31 October 2026. The yardstick for percent spent against a full-year budget. Synonyms: year elapsed, pace."
+    },
+    {
+      "name": "Fund",
+      "abbreviation": "",
+      "description": "A self-balancing set of accounts for a purpose; six funds in the Fund Type > Fund Category > Fund hierarchy. Synonyms: funds."
+    },
+    {
+      "name": "General Fund",
+      "abbreviation": "",
+      "description": "The county's unrestricted operating fund (1100). Excludes the hospitals (Health Enterprise Fund). Synonyms: GF, corporate fund."
+    },
+    {
+      "name": "Restricted Fund",
+      "abbreviation": "",
+      "description": "A fund whose money is legally limited to a purpose (motor fuel tax, grants, capital, debt). Synonyms: restricted money."
+    },
+    {
+      "name": "Function Area",
+      "abbreviation": "",
+      "description": "One of six county functions at the top of the organization hierarchy. Synonyms: function, service area."
+    },
+    {
+      "name": "Bureau",
+      "abbreviation": "",
+      "description": "A bureau or elected office grouping departments; 19 bureaus. 'The Sheriff' is a bureau. Synonyms: office, elected office."
+    },
+    {
+      "name": "Department",
+      "abbreviation": "",
+      "description": "The budget unit that holds appropriations and positions; 43 departments. Synonyms: agency, cost center."
+    },
+    {
+      "name": "Elected Office",
+      "abbreviation": "",
+      "description": "A department run by an independently elected official. Synonyms: elected official."
+    },
+    {
+      "name": "Object Class",
+      "abbreviation": "",
+      "description": "What money is spent on (expense type), with a three-digit object code, grouped into Personnel, Operating, Capital, Fixed Charges and Other. Synonyms: expense type, object code, line item."
+    },
+    {
+      "name": "Debt Service",
+      "abbreviation": "",
+      "description": "Bond principal and interest paid 1 December and 1 June (object 700, Fixed Charges). Also the name of a department and of a fund. Business rules: FY2026 debt service is $250.4M (two payments); calendar 2026 holds only the June payment. Synonyms: debt payments, bond payments. Metrics: expenditures, expenditures_calendar_ytd."
+    },
+    {
+      "name": "Overtime",
+      "abbreviation": "",
+      "description": "Premium pay for hours beyond schedule (object 110). Driven by vacancies in Corrections. Synonyms: OT. Metrics: expenditures."
+    },
+    {
+      "name": "Full-Time Equivalent",
+      "abbreviation": "FTE",
+      "description": "A position measured as the fraction of a full-time schedule; the unit of the position measures. Synonyms: FTE, positions. Metrics: budgeted_positions, filled_positions."
+    },
+    {
+      "name": "Budgeted Positions",
+      "abbreviation": "",
+      "description": "Authorized FTE at month end; a balance taken at the last month-end of a period. Business rules: Never sum across months. Synonyms: authorized positions, positions. Metrics: budgeted_positions."
+    },
+    {
+      "name": "Filled Positions",
+      "abbreviation": "",
+      "description": "Occupied FTE at month end. Business rules: Never sum across months. Synonyms: headcount, staff. Metrics: filled_positions."
+    },
+    {
+      "name": "Vacant Positions",
+      "abbreviation": "",
+      "description": "Budgeted minus filled FTE at month end. Business rules: Never sum across months. Synonyms: vacancies, open positions. Metrics: vacant_positions."
+    },
+    {
+      "name": "Vacancy Rate",
+      "abbreviation": "",
+      "description": "Vacant positions divided by budgeted positions at one month-end. Synonyms: vacancy %. Metrics: vacancy_rate."
+    },
+    {
+      "name": "Position Class",
+      "abbreviation": "",
+      "description": "Kind of job: Sworn, Civilian, Clinical, Administrative, Skilled Trades. Synonyms: job class."
+    },
+    {
+      "name": "Bargaining Unit",
+      "abbreviation": "",
+      "description": "Whether a position class is covered by a collective bargaining agreement. Synonyms: union, represented."
+    },
+    {
+      "name": "Revenue Budget",
+      "abbreviation": "",
+      "description": "The adopted revenue estimate, allotted on each source's collection pattern. Synonyms: revenue estimate. Metrics: revenue_budget, revenue_budget_fiscal_ytd."
+    },
+    {
+      "name": "Revenue Actual",
+      "abbreviation": "",
+      "description": "Revenue collected in the month. Synonyms: collections, receipts. Metrics: revenue_actual, revenue_variance, revenue_fiscal_ytd."
+    },
+    {
+      "name": "Revenue Source",
+      "abbreviation": "",
+      "description": "Where revenue comes from (15 sources in 4 categories). Synonyms: revenue line."
+    },
+    {
+      "name": "Net Position",
+      "abbreviation": "",
+      "description": "Revenue collected minus expenditures for a period, by fund: the operating result. Business rules: Not the accounting 'net position' of a balance sheet; here a period flow. Synonyms: operating result, surplus. Metrics: net_position."
+    },
+    {
+      "name": "Net Budget",
+      "abbreviation": "",
+      "description": "Revenue budget minus adjusted budget: the planned surplus or deficit. Synonyms: planned surplus. Metrics: net_budget."
+    }
+  ],
+  "tables": [
+    {
+      "name": "DIM_DATE",
+      "description": "Date dimension with one row per day from 2022-12-01 to 2026-11-30 (fiscal years FY2023 to FY2026), carrying two hierarchies over the same days: Fiscal Calendar (Fiscal Year > Fiscal Quarter > Fiscal Month > Day), used for every budget question, and Calendar (Year > Quarter > Month > Day), kept only to show the difference. The county's fiscal year runs 1 December to 30 November and is named for the calendar year it ends in. The PRIOR_* keys hold the same quarter, month or day one year earlier at that level's own grain and drive the model's prior-year measures. Facts join at month-end days. Grain: one row per calendar day. Resolves 'FY2026', 'fiscal year to date', 'last fiscal year' and the calendar-year contrast consistently for every tool. Also called: calendar, date, fiscal calendar.",
+      "columns": [
+        {
+          "name": "DATE_KEY",
+          "description": "Primary key of the date dimension: the calendar day as an integer YYYYMMDD (20221201 to 20261130). Every fact's DATE_KEY joins here, always on a month-end day. It is the key of the Day level, the shared leaf of the Fiscal Calendar and Calendar hierarchies. Also called: date id, day key.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DATE_NAME",
+          "description": "Display name of the day (VARCHAR(10)), presumably ISO 'YYYY-MM-DD'; it is the name column of the Day level in the semantic model. Format inferred from the column width, not read from data. Also called: date label.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FULL_DATE",
+          "description": "The calendar day as a DATE, 2022-12-01 to 2026-11-30 (1,461 days: fiscal years FY2023 to FY2026). Use it for date arithmetic; facts hold only month-end days and no row after 2026-10-31. Also called: date, day, calendar date.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DAY_OF_MONTH",
+          "description": "Day number within the calendar month, 1 to 31.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DAY_OF_WEEK_NAME",
+          "description": "Weekday name of the day. A secondary attribute of Day in the Calendar hierarchy; facts are monthly, so it is rarely useful for budget questions. Values: Monday = Monday; Tuesday = Tuesday; Wednesday = Wednesday; Thursday = Thursday; Friday = Friday; Saturday = Saturday; Sunday = Sunday.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "IS_WEEKEND",
+          "description": "1 when the day is a Saturday or Sunday, else 0. Values: 0 = Weekday; 1 = Weekend.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "IS_MONTH_END",
+          "description": "1 on the last day of a calendar month, else 0. Every fact row sits on a day where this is 1; the semantic model exposes it as Month End Flag. Values: 0 = Not the last day of the month; 1 = Last day of the month: the day facts join to.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "MONTH_KEY",
+          "description": "Integer key of the calendar month (NUMBER(6,0), presumably YYYYMM such as 202610). Key and sort of the Month level of the Calendar hierarchy.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "MONTH_NAME",
+          "description": "Calendar month label, e.g. '2026-10'; name of the Month level of the Calendar hierarchy. Not for budget reporting: use FISCAL_MONTH_NAME. Example values (not complete): 2026-10.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "MONTH_OF_YEAR",
+          "description": "Calendar month number, 1 (January) to 12 (December).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "QUARTER_KEY",
+          "description": "Integer key of the calendar quarter (NUMBER(5,0), presumably YYYYQ such as 20263). Key of the Quarter level of the Calendar hierarchy.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "QUARTER_NAME",
+          "description": "Calendar quarter label, e.g. '2026 Q3'; name of the Quarter level of the Calendar hierarchy. Example values (not complete): 2026 Q3.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "QUARTER_OF_YEAR",
+          "description": "Calendar quarter number, 1 to 4.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "YEAR_KEY",
+          "description": "Calendar year as an integer, 2022 to 2026. Key of the Year level of the Calendar hierarchy. December belongs to the NEXT fiscal year, so never use it for budget reporting: debt service in calendar 2026 is $123.5M but in FY2026 $250.4M.",
+          "terms": [
+            "Calendar Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "YEAR_NAME",
+          "description": "Calendar year label, '2022' to '2026'; name of the Year level of the Calendar hierarchy. Example values (not complete): 2022, 2023, 2024, 2025, 2026.",
+          "terms": [
+            "Calendar Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_YEAR_KEY",
+          "description": "Fiscal year as an integer, 2023 to 2026, named for the calendar year it ends in: fiscal 2026 runs 2025-12-01 to 2026-11-30. Key and sort of the Fiscal Year level, the top of the Fiscal Calendar hierarchy used for all budget reporting. FY2026 holds eleven months of facts (through October 2026).",
+          "terms": [
+            "Fiscal Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_YEAR_NAME",
+          "description": "Fiscal year label as the semantic model stores it, e.g. 'FY2026'. Filter literals must use this form (Fiscal Year = 'FY2026'). Values: FY2023 = 2022-12-01 to 2023-11-30; FY2024 = 2023-12-01 to 2024-11-30; FY2025 = 2024-12-01 to 2025-11-30; FY2026 = 2025-12-01 to 2026-11-30; eleven months of facts, through 2026-10-31.",
+          "terms": [
+            "Fiscal Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_QUARTER_KEY",
+          "description": "Integer key of the fiscal quarter (NUMBER(5,0), presumably fiscal year x 10 + quarter, e.g. 20264). Key of the Fiscal Quarter level.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_QUARTER_NAME",
+          "description": "Fiscal quarter label, e.g. 'FY2026 Q4' = September to November 2026. FY2026 Q4 holds two of its three months of facts as of October 2026. Example values (not complete): FY2026 Q4.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_QUARTER_OF_YEAR",
+          "description": "Quarter number within the fiscal year: 1 = December to February, 2 = March to May, 3 = June to August, 4 = September to November.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_MONTH_KEY",
+          "description": "Integer key of the fiscal month (NUMBER(6,0)); key and sort of the Fiscal Month level, the leaf grain of every fact. Exact encoding not documented; filter on FISCAL_YEAR_KEY and FISCAL_MONTH_OF_YEAR instead.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_MONTH_NAME",
+          "description": "Fiscal month label as the semantic model stores it, e.g. 'FY2026 M11 (Oct 2026)': fiscal year, month number within the fiscal year, and the calendar month. Sorts correctly as text. Example values (not complete): FY2023 M01 (Dec 2022), FY2026 M05 (Apr 2026), FY2026 M11 (Oct 2026).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_MONTH_OF_YEAR",
+          "description": "Month number within the fiscal year: 1 = December, 2 = January ... 11 = October, 12 = November. Fiscal year to date through October is FISCAL_MONTH_OF_YEAR <= 11.",
+          "terms": [
+            "Fiscal Year to Date"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PRIOR_YEAR_QUARTER_KEY",
+          "description": "QUARTER_KEY of the same calendar quarter one year earlier. Drives ParallelPeriod at the Quarter level of the Calendar hierarchy (Expenditures Prior Calendar Year).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PRIOR_YEAR_MONTH_KEY",
+          "description": "MONTH_KEY of the same calendar month one year earlier. Drives ParallelPeriod at the Month level of the Calendar hierarchy.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PRIOR_YEAR_DATE_KEY",
+          "description": "DATE_KEY of the same day one year earlier. Not used by the semantic model (Day declares no parallel period because facts are monthly).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PRIOR_FISCAL_YEAR_QUARTER_KEY",
+          "description": "FISCAL_QUARTER_KEY of the same fiscal quarter one year earlier (FY2026 Q2 -> FY2025 Q2). Drives ParallelPeriod at the Fiscal Quarter level for the prior-fiscal-year measures.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PRIOR_FISCAL_YEAR_MONTH_KEY",
+          "description": "FISCAL_MONTH_KEY of the same fiscal month one year earlier (FY2026 M11 -> FY2025 M11). Drives ParallelPeriod at the Fiscal Month level, e.g. Expenditures Fiscal YTD Prior Year.",
+          "terms": [
+            "Prior Fiscal Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "DIM_FUND",
+      "description": "The six county funds, each with its fund type (Governmental or Proprietary), fund category and whether its money is legally restricted to a purpose. The hierarchy is Fund Type > Fund Category > Fund. The county hospitals are in the Health Enterprise Fund, so a General Fund total excludes them. Grain: one row per fund. Separates general-purpose money from restricted and enterprise money, which is how the Board and finance office report. Also called: funds.",
+      "columns": [
+        {
+          "name": "FUND_KEY",
+          "description": "Surrogate primary key of the fund (one of six). FUND_KEY on FACT_BUDGET_ACTUAL, FACT_POSITION_SNAPSHOT and FACT_REVENUE joins here; it is the key of the Fund level.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FUND_CODE",
+          "description": "Four-digit fund number in the county chart of accounts; secondary attribute Fund Code. Values: 1100 = General Fund; 2200 = Motor Fuel Tax Fund; 2300 = Grants Fund; 3100 = Capital Projects Fund; 4100 = Debt Service Fund; 5100 = Health Enterprise Fund.",
+          "terms": [
+            "Fund"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FUND_NAME",
+          "description": "Name of the fund; the name of the Fund level. A General Fund total excludes the county hospitals, which are in the Health Enterprise Fund. Values: General Fund = Fund 1100: unrestricted general operations; excludes the hospitals; Motor Fuel Tax Fund = Fund 2200: restricted special revenue for highways; Grants Fund = Fund 2300: restricted special revenue from federal and state grants; Capital Projects Fund = Fund 3100: restricted capital projects; Debt Service Fund = Fund 4100: restricted bond principal and interest; Health Enterprise Fund = Fund 5100: proprietary fund of the county hospitals and health network. Also called: fund.",
+          "terms": [
+            "Fund",
+            "General Fund"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FUND_TYPE",
+          "description": "Top level of the Fund hierarchy: Governmental or Proprietary. Values: Governmental = Tax-supported funds: General, Special Revenue, Capital Projects, Debt Service; Proprietary = Business-type fund: the Health Enterprise Fund.",
+          "terms": [
+            "Fund"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FUND_CATEGORY",
+          "description": "Middle level of the Fund hierarchy. Values: General = General Fund; Special Revenue = Motor Fuel Tax Fund and Grants Fund; Capital Projects = Capital Projects Fund; Debt Service = Debt Service Fund; Enterprise = Health Enterprise Fund.",
+          "terms": [
+            "Fund"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "IS_RESTRICTED",
+          "description": "1 when the money is legally restricted to a purpose (Motor Fuel Tax, Grants, Capital Projects, Debt Service funds), 0 for the General Fund and the Health Enterprise Fund. Restricted money cannot cover a General Fund shortfall. Values: 0 = Unrestricted: General Fund, Health Enterprise Fund; 1 = Restricted: Motor Fuel Tax, Grants, Capital Projects, Debt Service funds.",
+          "terms": [
+            "Restricted Fund"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "DIM_DEPARTMENT",
+      "description": "The 43 departments of a fictional large metropolitan county in the organization hierarchy Function Area (6) > Bureau (19) > Department (43), with an office type saying whether the department reports to an elected official. 'The Sheriff' is a bureau of four departments; 'Corrections' is one department in it. Grain: one row per department. Lets budget and position questions roll up from department to bureau to function, the way the budget book is organised. Also called: departments, organization, agencies.",
+      "columns": [
+        {
+          "name": "DEPARTMENT_KEY",
+          "description": "Surrogate primary key of the department (one of 43). DEPARTMENT_KEY on FACT_BUDGET_ACTUAL and FACT_POSITION_SNAPSHOT joins here; FACT_REVENUE has no department. Key of the Department level.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DEPARTMENT_CODE",
+          "description": "Four-character department code: a function-area prefix (PS, HL, FA, PT, ED, GG) and a number, e.g. 'PS02' = Corrections. Sort column of the Department level and the Department Code attribute. Example values (not complete): PS01, PS02, HL12, GG21.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DEPARTMENT_NAME",
+          "description": "Name of the department; the leaf of the Function Area > Bureau > Department hierarchy. 'Corrections' is one department in the Sheriff bureau; 'Debt Service' is a department (bureau Debt Management) as well as an expense type and a fund. Example values (not complete): Corrections, Behavioral Health Services, Facilities Management, Public Defender, Clerk Elections, Emergency Management & Regional Security. Also called: department, agency, office.",
+          "terms": [
+            "Department"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "BUREAU_NAME",
+          "description": "The bureau or elected office the department belongs to (19 bureaus). 'The Sheriff' means this bureau (four departments), not the Police Services department. Values: Sheriff = Public Safety (elected): Police Services, Corrections, Court Services, Electronic Monitoring; Chief Judge = Public Safety (elected): probation, juvenile detention, public guardian; State's Attorney = Public Safety (elected): Criminal Prosecution, Civil Actions; Public Defender = Public Safety (appointed): one department; Emergency Management = Public Safety (appointed): Emergency Management & Regional Security; County Health System = Health: two hospitals, ambulatory network, correctional health; Public Health = Health: Public Health, Behavioral Health Services; Bureau of Finance = Finance & Administration: six departments incl. Fixed Charges & Special Purpose; Bureau of Technology = Finance & Administration: three IT departments; Bureau of Human Resources = Finance & Administration: Human Resources; Assessor = Property & Taxation (elected); Treasurer = Property & Taxation (elected); County Clerk = Property & Taxation (elected): Clerk Vital Records, Clerk Elections; Recorder of Deeds = Property & Taxation (elected); Bureau of Economic Development = Economic Development: three departments; Transportation & Highways = Economic Development: Highway Maintenance, Transportation Planning; Board of Commissioners = General Government (elected): Board, County Auditor; Bureau of Asset Management = General Government: Facilities Management, Capital Planning; Debt Management = General Government: the Debt Service department. Also called: bureau, office, elected office.",
+          "terms": [
+            "Bureau"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FUNCTION_AREA",
+          "description": "Top level of the organization hierarchy: the county's six functions. Values: Public Safety = Sheriff, Chief Judge, State's Attorney, Public Defender, Emergency Management; Health = County Health System and Public Health; Finance & Administration = Bureaus of Finance, Technology and Human Resources; Property & Taxation = Assessor, Treasurer, County Clerk, Recorder of Deeds; Economic Development = Bureau of Economic Development, Transportation & Highways; General Government = Board of Commissioners, Bureau of Asset Management, Debt Management. Also called: function, service area.",
+          "terms": [
+            "Function Area"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "OFFICE_TYPE",
+          "description": "Whether the department reports to an elected official (Sheriff, Chief Judge, State's Attorney, Assessor, Treasurer, County Clerk, Recorder of Deeds, Board of Commissioners) or is appointed. Values: Elected Official = Reports to an independently elected office; Appointed = Reports to the county executive.",
+          "terms": [
+            "Elected Office"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "DIM_EXPENSE_TYPE",
+      "description": "The eleven object classes money is budgeted and spent in, with a three-digit object code, in the hierarchy Expense Category > Expense Type. Categories are Personnel, Operating, Capital, Fixed Charges (debt service only) and Other. Grain: one row per object class (expense type). Answers what the money is spent on, e.g. overtime versus salaries. Also called: object classes, expense types, line items.",
+      "columns": [
+        {
+          "name": "EXPENSE_TYPE_KEY",
+          "description": "Surrogate primary key of the expense type (object class, one of eleven). FACT_BUDGET_ACTUAL.EXPENSE_TYPE_KEY joins here; positions and revenue have no expense type.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "EXPENSE_TYPE_CODE",
+          "description": "Three-digit object class code, 100 to 900; sort column of the Expense Type level. Values: 100 = Salaries & Wages; 110 = Overtime; 200 = Employee Benefits; 300 = Contractual Services; 400 = Supplies & Materials; 450 = Utilities; 500 = Rental & Leasing; 600 = Capital Outlay; 700 = Debt Service; 800 = Grants & Transfers; 900 = Contingency.",
+          "terms": [
+            "Object Class"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "EXPENSE_TYPE_NAME",
+          "description": "The object class money is budgeted and spent in; leaf of the Expense hierarchy. Values: Salaries & Wages = Object 100, category Personnel; Overtime = Object 110, category Personnel; Employee Benefits = Object 200, category Personnel; Contractual Services = Object 300, category Operating; Supplies & Materials = Object 400, category Operating; Utilities = Object 450, category Operating; Rental & Leasing = Object 500, category Operating; Capital Outlay = Object 600, category Capital; Debt Service = Object 700, category Fixed Charges; Grants & Transfers = Object 800, category Other; Contingency = Object 900, category Other. Also called: object class, expense type, line item.",
+          "terms": [
+            "Object Class"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "EXPENSE_CATEGORY",
+          "description": "Top level of the Expense hierarchy. Values: Personnel = Salaries & Wages, Overtime, Employee Benefits; Operating = Contractual Services, Supplies & Materials, Utilities, Rental & Leasing; Capital = Capital Outlay; Fixed Charges = Debt Service only; Other = Grants & Transfers, Contingency. Also called: expense category.",
+          "terms": [
+            "Object Class"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "FACT_BUDGET_ACTUAL",
+      "description": "Monthly budget and actuals by fund, department and expense type, FY2023 to FY2026 through October 2026. ALLOTMENT_AMOUNT is the adopted appropriation spread over the twelve fiscal months (debt service on its 1 Dec / 1 Jun schedule), AMENDMENT_AMOUNT is a supplemental booked in the month of approval, EXPENDITURE_AMOUNT is cash spent and ENCUMBRANCE_AMOUNT is new commitments issued. Every amount is a monthly flow and is additive; the semantic model adds three calculated columns (adjusted budget, budget variance, available balance). Grain: one row per month-end x fund x department x expense type. The single source for budget versus actual: spend, adopted and adjusted budget, variance and percent spent by any fund, organization or object class and any fiscal period. Also called: budget vs actual, ledger, spend.",
+      "columns": [
+        {
+          "name": "BUDGET_ACTUAL_KEY",
+          "description": "Surrogate primary key of the budget-and-actual row: one row per month-end x fund x department x expense type with activity. Not meaningful to users.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DATE_KEY",
+          "description": "Month-end day of the row as an integer YYYYMMDD, e.g. 20261031 for October 2026 (FY2026 M11). It joins to DIM_DATE.DATE_KEY, the Day leaf shared by the Fiscal Calendar and Calendar hierarchies, and is always the last day of a month: facts are monthly. Group and filter time through DIM_DATE (FISCAL_YEAR_KEY, FISCAL_MONTH_OF_YEAR) rather than on this key. Rows exist only where there is activity, e.g. Debt Service has rows only in the payment months (December and June). Also called: month end, period, date key.",
+          "terms": [
+            "Fiscal Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FUND_KEY",
+          "description": "Fund the appropriation and spending belong to; joins to DIM_FUND.FUND_KEY (Fund level).",
+          "terms": [
+            "Fund"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DEPARTMENT_KEY",
+          "description": "Department that holds the appropriation and spends it; joins to DIM_DEPARTMENT.DEPARTMENT_KEY (Department level of Function Area > Bureau > Department).",
+          "terms": [
+            "Department"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "EXPENSE_TYPE_KEY",
+          "description": "Object class of the appropriation and spending; joins to DIM_EXPENSE_TYPE.EXPENSE_TYPE_KEY.",
+          "terms": [
+            "Object Class"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_YEAR",
+          "description": "Fiscal year of the row (2023 to 2026), copied from DIM_DATE.FISCAL_YEAR_KEY for convenience. The semantic model does not use it; it uses the Date Dimension.",
+          "terms": [
+            "Fiscal Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_MONTH",
+          "description": "Month number within the fiscal year (1 = December ... 11 = October, 12 = November), copied from DIM_DATE.FISCAL_MONTH_OF_YEAR. FY2026 rows stop at 11.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "ALLOTMENT_AMOUNT",
+          "description": "The month's share of the appropriation the Board adopted (the allotment), in USD. The adopted budget is spread evenly over the twelve fiscal months, except debt service, which is allotted on its 1 December / 1 June payment schedule; so the sum over a fiscal year is the adopted budget and the sum through October is the year-to-date allotment. Additive. It excludes amendments: compare spend to ALLOTMENT_AMOUNT + AMENDMENT_AMOUNT (Adjusted Budget), never to this column alone. FY2026 through October, all funds: $3,722,197,405.74. Aggregation: sum (additive). Unit: USD. Also called: allotment, adopted budget, appropriation, original budget.",
+          "terms": [
+            "Adopted Budget",
+            "Allotment"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "AMENDMENT_AMOUNT",
+          "description": "Supplemental appropriation or transfer approved by the Board after adoption, booked in the month of approval, in USD. Zero for most rows. Additive. FY2026: $24,000,000.00, of which $18,000,000.00 is the April 2026 (FY2026 M05) Grants Fund supplemental for Behavioral Health Services. Aggregation: sum (additive). Unit: USD. Also called: amendment, supplemental, budget transfer.",
+          "terms": [
+            "Budget Amendment"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "EXPENDITURE_AMOUNT",
+          "description": "Cash spent in the month, in USD. Additive across months, funds, departments and expense types. FY2026 through October: $3,648,602,152.93 all funds; $1,563,534,724.83 General Fund. Sum it over FISCAL years (DIM_DATE.FISCAL_YEAR_KEY), not calendar years. Aggregation: sum (additive). Unit: USD. Also called: spend, spending, actuals, expenditures, outlays.",
+          "terms": [
+            "Expenditure"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "ENCUMBRANCE_AMOUNT",
+          "description": "New purchase-order commitments issued in the month (contracts, capital, supplies), in USD. Issued amounts, not an open balance, so summing over months gives commitments issued, not commitments outstanding. FY2026 through October: $143,392,269.10. Aggregation: sum (additive). Unit: USD. Also called: encumbrances, commitments, purchase orders.",
+          "terms": [
+            "Encumbrance"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "TRANSACTION_COUNT",
+          "description": "Number of payment transactions in the month for the fund, department and expense type. Additive. FY2026 through October: 20,785. Aggregation: sum (additive). Unit: transactions. Also called: transactions, payments.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "FACT_POSITION_SNAPSHOT",
+      "description": "Month-end snapshot of budgeted, filled and vacant full-time-equivalent positions by department, fund and position class. The FTE columns are balances, not flows: the value for a period is the last month-end in it, and they must never be summed across months. Grain: one row per month-end x department x fund x position class. Answers headcount and vacancy questions and explains overtime pressure where vacancies are high. Also called: positions, headcount, FTE snapshot.",
+      "columns": [
+        {
+          "name": "POSITION_SNAPSHOT_KEY",
+          "description": "Surrogate primary key of the snapshot row: one row per month-end x department x fund x position class.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DATE_KEY",
+          "description": "Month-end day of the row as an integer YYYYMMDD, e.g. 20261031 for October 2026 (FY2026 M11). It joins to DIM_DATE.DATE_KEY, the Day leaf shared by the Fiscal Calendar and Calendar hierarchies, and is always the last day of a month: facts are monthly. Group and filter time through DIM_DATE (FISCAL_YEAR_KEY, FISCAL_MONTH_OF_YEAR) rather than on this key. For positions it is the snapshot date: take the last one in a period. Also called: month end, period, date key.",
+          "terms": [
+            "Fiscal Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DEPARTMENT_KEY",
+          "description": "Department the positions belong to; joins to DIM_DEPARTMENT.DEPARTMENT_KEY. Debt Service and Fixed Charges & Special Purpose have no positions.",
+          "terms": [
+            "Department"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FUND_KEY",
+          "description": "Fund that pays for the positions; joins to DIM_FUND.FUND_KEY.",
+          "terms": [
+            "Fund"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "POSITION_CLASS_KEY",
+          "description": "Class of the positions (Sworn, Civilian, Clinical, Administrative, Skilled Trades); joins to DIM_POSITION_CLASS.POSITION_CLASS_KEY.",
+          "terms": [
+            "Position Class"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_YEAR",
+          "description": "Fiscal year of the snapshot (2023 to 2026), copied from DIM_DATE. Not used by the semantic model.",
+          "terms": [
+            "Fiscal Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_MONTH",
+          "description": "Month number within the fiscal year of the snapshot (1 = December ... 11 = October).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "BUDGETED_FTE",
+          "description": "Budgeted full-time-equivalent positions at month end. A balance: the value for any period is the LAST month-end in it (2026-10-31 for FY2026), summed across departments, funds and classes but never across months. Sheriff bureau at 2026-10-31: 5,338.1; county: 20,783.4. Summing the Sheriff's FY2026 months gives 58,719.1, eleven times the truth. Aggregation: sum (semi-additive). Unit: FTE. Also called: budgeted positions, authorized positions, headcount budget, FTEs.",
+          "terms": [
+            "Budgeted Positions",
+            "Full-Time Equivalent"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FILLED_FTE",
+          "description": "Filled full-time-equivalent positions at month end; take the last month-end in a period, never a sum over months. Sheriff bureau at 2026-10-31: 4,471.7; county: 18,578.3. Aggregation: sum (semi-additive). Unit: FTE. Also called: filled positions, headcount, employees.",
+          "terms": [
+            "Filled Positions",
+            "Full-Time Equivalent"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "VACANT_FTE",
+          "description": "Budgeted minus filled FTE at month end; take the last month-end in a period. Corrections at 2026-10-31: 639.8 of 2,971.4; county 2,205.1. Divide SUM(VACANT_FTE) by SUM(BUDGETED_FTE) at one month-end for the vacancy rate. Aggregation: sum (semi-additive). Unit: FTE. Also called: vacancies, vacant positions, open positions.",
+          "terms": [
+            "Vacant Positions",
+            "Vacancy Rate"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "DIM_POSITION_CLASS",
+      "description": "The five position classes (Sworn, Civilian, Clinical, Administrative, Skilled Trades) with their bargaining unit, in the hierarchy Bargaining Unit > Position Class. Applies to the position snapshot only. Grain: one row per position class. Splits headcount and vacancy by kind of job and union coverage. Also called: job classes.",
+      "columns": [
+        {
+          "name": "POSITION_CLASS_KEY",
+          "description": "Surrogate primary key of the position class (one of five); FACT_POSITION_SNAPSHOT.POSITION_CLASS_KEY joins here.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "POSITION_CLASS_NAME",
+          "description": "Class of a budgeted position; leaf of the Bargaining Unit > Position Class hierarchy. Applies to the position measures only; budget and revenue measures are empty by it. Values: Sworn = Police, corrections and court officers (Represented); Civilian = Non-sworn staff (Represented); Clinical = Hospital and health staff (Represented); Administrative = Administrative staff (Non-represented); Skilled Trades = Trades and maintenance (Represented). Also called: job class, position type.",
+          "terms": [
+            "Position Class"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "BARGAINING_UNIT",
+          "description": "Whether the class is covered by a collective bargaining agreement; top of the Position Class hierarchy. Values: Represented = Covered by a collective bargaining agreement; Non-represented = Not covered by a collective bargaining agreement. Also called: union status.",
+          "terms": [
+            "Bargaining Unit"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "DIM_REVENUE_SOURCE",
+      "description": "The fifteen revenue sources in the hierarchy Revenue Category > Revenue Source, with a revenue account code R100 to R430. Applies to the revenue fact only. Grain: one row per revenue source. Answers where the county's money comes from and which sources are behind estimate. Also called: revenue lines.",
+      "columns": [
+        {
+          "name": "REVENUE_SOURCE_KEY",
+          "description": "Surrogate primary key of the revenue source (one of fifteen); FACT_REVENUE.REVENUE_SOURCE_KEY joins here.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "REVENUE_SOURCE_CODE",
+          "description": "Revenue account code, R100 to R430; sort column of the Revenue Source level. Values: R100 = Property Tax; R110 = Sales Tax; R120 = Motor Fuel Tax; R130 = Other Taxes; R200 = State Shared Revenue; R210 = Federal Grants; R220 = State Grants; R230 = Medicaid Reimbursement; R300 = Patient Service Revenue; R310 = Fees & Licenses; R320 = Fines & Forfeitures; R400 = Investment Income; R410 = Bond Proceeds; R420 = Transfers In; R430 = Miscellaneous.",
+          "terms": [
+            "Revenue Source"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "REVENUE_SOURCE_NAME",
+          "description": "The source county revenue is budgeted and collected in; leaf of the Revenue hierarchy. Values: Property Tax = Code R100, category Taxes; Sales Tax = Code R110, category Taxes; Motor Fuel Tax = Code R120, category Taxes; Other Taxes = Code R130, category Taxes; State Shared Revenue = Code R200, category Intergovernmental; Federal Grants = Code R210, category Intergovernmental; State Grants = Code R220, category Intergovernmental; Medicaid Reimbursement = Code R230, category Intergovernmental; Patient Service Revenue = Code R300, category Charges for Services; Fees & Licenses = Code R310, category Charges for Services; Fines & Forfeitures = Code R320, category Charges for Services; Investment Income = Code R400, category Other Financing; Bond Proceeds = Code R410, category Other Financing; Transfers In = Code R420, category Other Financing; Miscellaneous = Code R430, category Other Financing. Also called: revenue source, revenue line.",
+          "terms": [
+            "Revenue Source"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "REVENUE_CATEGORY",
+          "description": "Top level of the Revenue hierarchy. Values: Taxes = Property, sales, motor fuel and other taxes; Intergovernmental = State shared revenue, federal and state grants, Medicaid; Charges for Services = Patient service revenue, fees and licenses, fines; Other Financing = Investment income, bond proceeds, transfers in, miscellaneous.",
+          "terms": [
+            "Revenue Source"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "FACT_REVENUE",
+      "description": "Monthly revenue budget (estimate) and actual collections by fund and revenue source, FY2023 to FY2026 through October 2026. The budget is allotted on each source's expected collection pattern, so year-to-date sums compare like for like. Revenue is by fund, not by department. Grain: one row per month-end x fund x revenue source. Adds the revenue side: collections against estimate and the operating result (Net Position) by fund. Also called: revenue, collections.",
+      "columns": [
+        {
+          "name": "REVENUE_KEY",
+          "description": "Surrogate primary key of the revenue row: one row per month-end x fund x revenue source.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DATE_KEY",
+          "description": "Month-end day of the row as an integer YYYYMMDD, e.g. 20261031 for October 2026 (FY2026 M11). It joins to DIM_DATE.DATE_KEY, the Day leaf shared by the Fiscal Calendar and Calendar hierarchies, and is always the last day of a month: facts are monthly. Group and filter time through DIM_DATE (FISCAL_YEAR_KEY, FISCAL_MONTH_OF_YEAR) rather than on this key. Also called: month end, period, date key.",
+          "terms": [
+            "Fiscal Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FUND_KEY",
+          "description": "Fund the revenue is credited to; joins to DIM_FUND.FUND_KEY. Revenue has no department.",
+          "terms": [
+            "Fund"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "REVENUE_SOURCE_KEY",
+          "description": "Revenue source; joins to DIM_REVENUE_SOURCE.REVENUE_SOURCE_KEY.",
+          "terms": [
+            "Revenue Source"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_YEAR",
+          "description": "Fiscal year of the row (2023 to 2026), copied from DIM_DATE. Not used by the semantic model.",
+          "terms": [
+            "Fiscal Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_MONTH",
+          "description": "Month number within the fiscal year (1 = December ... 11 = October).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "REVENUE_BUDGET_AMOUNT",
+          "description": "The month's share of the adopted revenue estimate, in USD, allotted on each source's expected collection pattern (property tax in two instalments, March and August; bond proceeds in one February issuance; grants quarterly). A fiscal-year sum is the adopted revenue budget; a year-to-date sum is the year-to-date estimate. Additive. General Fund FY2026 through October: $1,677,314,358.95. Aggregation: sum (additive). Unit: USD. Also called: revenue estimate, budgeted revenue, revenue budget.",
+          "terms": [
+            "Revenue Budget"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "REVENUE_ACTUAL_AMOUNT",
+          "description": "Revenue collected in the month, in USD. Additive. General Fund FY2026 through October: $1,657,014,305.47. Aggregation: sum (additive). Unit: USD. Also called: revenue, collections, receipts.",
+          "terms": [
+            "Revenue Actual"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    }
+  ]
+}

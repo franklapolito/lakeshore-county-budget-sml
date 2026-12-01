@@ -1,0 +1,110 @@
+-- 06_tags.sql: lakeshore_county_budget (snowflake)
+-- Classification tags rendered from metadata/catalog.yaml. OPT-IN: needs tag
+-- privileges. Run by hand after 05_metadata.sql.
+-- Names are literal (as in 02_ddl.sql): run as-is with the warehouse CLI or a worksheet.
+
+CREATE TAG IF NOT EXISTS pii ALLOWED_VALUES 'none', 'indirect', 'direct' COMMENT = 'Personal data class';
+CREATE TAG IF NOT EXISTS sensitivity ALLOWED_VALUES 'public', 'internal', 'confidential', 'restricted' COMMENT = 'Data sensitivity';
+CREATE TAG IF NOT EXISTS semantic_role ALLOWED_VALUES 'key', 'foreign_key', 'attribute', 'measure', 'time', 'flag' COMMENT = 'Column role in the star schema';
+CREATE TAG IF NOT EXISTS data_role ALLOWED_VALUES 'fact', 'dimension', 'bridge' COMMENT = 'Table role in the star schema';
+CREATE TAG IF NOT EXISTS synthetic ALLOWED_VALUES 'true', 'false' COMMENT = 'Synthetic demo data';
+
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE SET TAG data_role = 'dimension', synthetic = 'true';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN DATE_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN DATE_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN FULL_DATE SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'time';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN DAY_OF_MONTH SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN DAY_OF_WEEK_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN IS_WEEKEND SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'flag';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN IS_MONTH_END SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'flag';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN MONTH_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN MONTH_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN MONTH_OF_YEAR SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN QUARTER_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN QUARTER_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN QUARTER_OF_YEAR SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN YEAR_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN YEAR_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN FISCAL_YEAR_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN FISCAL_YEAR_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN FISCAL_QUARTER_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN FISCAL_QUARTER_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN FISCAL_QUARTER_OF_YEAR SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN FISCAL_MONTH_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN FISCAL_MONTH_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN FISCAL_MONTH_OF_YEAR SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN PRIOR_YEAR_QUARTER_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN PRIOR_YEAR_MONTH_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN PRIOR_YEAR_DATE_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN PRIOR_FISCAL_YEAR_QUARTER_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DATE MODIFY COLUMN PRIOR_FISCAL_YEAR_MONTH_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_FUND SET TAG data_role = 'dimension', synthetic = 'true';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_FUND MODIFY COLUMN FUND_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_FUND MODIFY COLUMN FUND_CODE SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_FUND MODIFY COLUMN FUND_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_FUND MODIFY COLUMN FUND_TYPE SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_FUND MODIFY COLUMN FUND_CATEGORY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_FUND MODIFY COLUMN IS_RESTRICTED SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'flag';
+
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DEPARTMENT SET TAG data_role = 'dimension', synthetic = 'true';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DEPARTMENT MODIFY COLUMN DEPARTMENT_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DEPARTMENT MODIFY COLUMN DEPARTMENT_CODE SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DEPARTMENT MODIFY COLUMN DEPARTMENT_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DEPARTMENT MODIFY COLUMN BUREAU_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DEPARTMENT MODIFY COLUMN FUNCTION_AREA SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_DEPARTMENT MODIFY COLUMN OFFICE_TYPE SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_EXPENSE_TYPE SET TAG data_role = 'dimension', synthetic = 'true';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_EXPENSE_TYPE MODIFY COLUMN EXPENSE_TYPE_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_EXPENSE_TYPE MODIFY COLUMN EXPENSE_TYPE_CODE SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_EXPENSE_TYPE MODIFY COLUMN EXPENSE_TYPE_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_EXPENSE_TYPE MODIFY COLUMN EXPENSE_CATEGORY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL SET TAG data_role = 'fact', synthetic = 'true';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN BUDGET_ACTUAL_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN DATE_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'foreign_key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN FUND_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'foreign_key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN DEPARTMENT_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'foreign_key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN EXPENSE_TYPE_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'foreign_key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN FISCAL_YEAR SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN FISCAL_MONTH SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN ALLOTMENT_AMOUNT SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'measure';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN AMENDMENT_AMOUNT SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'measure';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN EXPENDITURE_AMOUNT SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'measure';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN ENCUMBRANCE_AMOUNT SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'measure';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_BUDGET_ACTUAL MODIFY COLUMN TRANSACTION_COUNT SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'measure';
+
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT SET TAG data_role = 'fact', synthetic = 'true';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT MODIFY COLUMN POSITION_SNAPSHOT_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT MODIFY COLUMN DATE_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'foreign_key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT MODIFY COLUMN DEPARTMENT_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'foreign_key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT MODIFY COLUMN FUND_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'foreign_key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT MODIFY COLUMN POSITION_CLASS_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'foreign_key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT MODIFY COLUMN FISCAL_YEAR SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT MODIFY COLUMN FISCAL_MONTH SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT MODIFY COLUMN BUDGETED_FTE SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'measure';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT MODIFY COLUMN FILLED_FTE SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'measure';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_POSITION_SNAPSHOT MODIFY COLUMN VACANT_FTE SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'measure';
+
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_POSITION_CLASS SET TAG data_role = 'dimension', synthetic = 'true';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_POSITION_CLASS MODIFY COLUMN POSITION_CLASS_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_POSITION_CLASS MODIFY COLUMN POSITION_CLASS_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_POSITION_CLASS MODIFY COLUMN BARGAINING_UNIT SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_REVENUE_SOURCE SET TAG data_role = 'dimension', synthetic = 'true';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_REVENUE_SOURCE MODIFY COLUMN REVENUE_SOURCE_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_REVENUE_SOURCE MODIFY COLUMN REVENUE_SOURCE_CODE SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_REVENUE_SOURCE MODIFY COLUMN REVENUE_SOURCE_NAME SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.DIM_REVENUE_SOURCE MODIFY COLUMN REVENUE_CATEGORY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_REVENUE SET TAG data_role = 'fact', synthetic = 'true';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_REVENUE MODIFY COLUMN REVENUE_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_REVENUE MODIFY COLUMN DATE_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'foreign_key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_REVENUE MODIFY COLUMN FUND_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'foreign_key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_REVENUE MODIFY COLUMN REVENUE_SOURCE_KEY SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'foreign_key';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_REVENUE MODIFY COLUMN FISCAL_YEAR SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_REVENUE MODIFY COLUMN FISCAL_MONTH SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'attribute';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_REVENUE MODIFY COLUMN REVENUE_BUDGET_AMOUNT SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'measure';
+ALTER TABLE LAKESHORE_COUNTY_BUDGET_DEMO.COUNTY_BUDGET.FACT_REVENUE MODIFY COLUMN REVENUE_ACTUAL_AMOUNT SET TAG pii = 'none', sensitivity = 'internal', semantic_role = 'measure';
+
